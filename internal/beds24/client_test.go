@@ -354,6 +354,30 @@ func TestUpdateBookingCannotCreate(t *testing.T) {
 	}
 }
 
+func TestRefusalsAreToldApart(t *testing.T) {
+	// 401 and 403 need opposite reactions. After a 401 a new token may
+	// help, and if it does not the person has to connect again. After a 403
+	// a new token changes nothing, and connecting again would throw away a
+	// connection that works as soon as Beds24 allows it.
+	fake, client, tokens := setup(t)
+	fake.Intercept = func(r *http.Request) *http.Response {
+		if strings.HasSuffix(r.URL.Path, "/authentication/token") {
+			// Word for word what a trial account received on 29 December 2026.
+			return beds24test.Response(http.StatusForbidden, `{"success":false,"type":"error","code":403,"error":"API access becomes available once the account has been approved. Contact support to ask for approval"}`, nil)
+		}
+		return nil
+	}
+	_, err := client.RefreshAccessToken(ctx, tokens.RefreshToken)
+	var apiErr *beds24.APIError
+	if !beds24.IsForbidden(err) || beds24.IsUnauthorized(err) || !errors.As(err, &apiErr) || !strings.HasPrefix(apiErr.Message, "API access becomes available") {
+		t.Errorf("account without API approval: %v; want a forbidden error carrying Beds24's reason", err)
+	}
+	fake.Intercept = nil
+	if _, err := client.RefreshAccessToken(ctx, "no-such-token"); !beds24.IsUnauthorized(err) || beds24.IsForbidden(err) {
+		t.Errorf("unknown refresh token: %v; want an unauthorized error", err)
+	}
+}
+
 func TestErrorsAreUsefulAndSafeToLog(t *testing.T) {
 	fake, client, tokens := setup(t)
 
@@ -575,13 +599,10 @@ func TestLiveReadOnly(t *testing.T) {
 		t.Errorf("occupancy covers %d room types, availability %d", len(occupancy), len(availability))
 	}
 
-	// A token Beds24 has never seen.
-	if _, _, err := client.Properties(ctx, "not-a-real-token"); !beds24.IsUnauthorized(err) {
-		t.Errorf("an invalid token gave %v, want an unauthorized error", err)
-	}
-	if _, err := client.RefreshAccessToken(ctx, "not-a-real-refresh-token"); !beds24.IsUnauthorized(err) {
-		t.Errorf("an invalid refresh token gave %v, want an unauthorized error", err)
-	}
+	// What this test deliberately does not do: send made-up tokens to see the
+	// refusals. Repeated failed sign-ins look like an attack from the other
+	// side, and they are not needed: the refusals are written down in
+	// docs/beds24-api.md and reproduced by the stand-in.
 }
 
 // date returns a day in January 2027 as YYYY-MM-DD.

@@ -289,6 +289,49 @@ func TestBeds24ProblemsAreExplained(t *testing.T) {
 		wantEqual(t, "found after renewal", out["returned"], any(float64(1)))
 	})
 
+	t.Run("Beds24 switches API access off for the account", func(t *testing.T) {
+		// This happened to the trial account this connector was built with.
+		// Beds24 then answers every token request with 403 and a sentence.
+		notApproved := func(r *http.Request) *http.Response {
+			if strings.Contains(r.URL.Path, "/authentication/") {
+				return beds24test.Response(http.StatusForbidden, `{"success":false,"type":"error","code":403,"error":"API access becomes available once the account has been approved. Contact support to ask for approval"}`, nil)
+			}
+			return nil
+		}
+		h := newHarness(t)
+		connected := h.connect(h.fake.InviteCode(ownerA))
+		s := h.mcpSession(connected.Access)
+		h.mustCall(s, "list_properties", nil) // works while access is on
+
+		h.fake.ExpireAccessTokens()
+		h.fake.Intercept = notApproved
+		refusal := h.mustRefuse(s, "search_bookings", nil)
+		// The assistant gets Beds24's own reason ...
+		wantContains(t, refusal, "API access becomes available once the account has been approved")
+		// ... and is not told to connect again, which would not help.
+		if strings.Contains(refusal, "connect it again") || strings.Contains(refusal, "new Beds24 invite code") {
+			t.Errorf("the advice is to reconnect, which cannot fix this: %s", refusal)
+		}
+
+		// Someone trying to connect meanwhile sees the same reason on the
+		// page, not a complaint about their invite code.
+		_, challenge := pkce()
+		clientID := h.registerApp(appCallback)
+		_, ticket := h.openConnectPage(clientID, appCallback, challenge)
+		page := h.submitConnectPage(ticket, h.fake.InviteCode(ownerA))
+		wantEqual(t, "status of the connect page", page.Code, http.StatusBadRequest)
+		wantContains(t, page.Body.String(), "API access becomes available once the account has been approved")
+		if strings.Contains(page.Body.String(), "did not accept that invite code") {
+			t.Error("the connect page blames the invite code")
+		}
+
+		// Beds24 approves the account. The connection made before is still
+		// there and works again without anyone doing anything.
+		h.fake.Intercept = nil
+		found := h.mustCall(s, "search_bookings", map[string]any{"guest_name": "Novak"})
+		wantEqual(t, "bookings found once access is back", found["returned"], any(float64(1)))
+	})
+
 	t.Run("rate limit", func(t *testing.T) {
 		h := newHarness(t)
 		s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)

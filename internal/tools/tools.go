@@ -280,8 +280,19 @@ func (t *toolset) explain(def definition, err error) error {
 		}
 		return fmt.Errorf("Beds24's request limit for this account is used up for now.%s Try again in %s.", nothingChanged, wait)
 
+	case beds24.IsForbidden(err):
+		// Beds24 says no and says why: a missing permission, or API access
+		// switched off for the account. Reconnecting does not fix either,
+		// so the advice is to read the reason, not to connect again.
+		reason := "It gave no reason; the invite code used to connect may not include the permission this needs."
+		if errors.As(err, &apiErr) && apiErr.Message != "" {
+			reason = "Its reason: “" + accounts.Quote(apiErr.Message) + "”"
+		}
+		return errors.New("Beds24 refused this request. " + reason + nothingChanged + " This is decided in the Beds24 account, not in this connector.")
+
 	case beds24.IsUnauthorized(err):
-		return errors.New("Beds24 refused this request: the invite code used to connect does not include the permission it needs." + nothingChanged)
+		return errors.New("Beds24 no longer accepts this connection." + nothingChanged +
+			" The person has to disconnect this connector and connect it again with a new Beds24 invite code.")
 
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		if def.Kind != reads {
@@ -318,6 +329,8 @@ func outcomeOf(err error) string {
 		return "error: disconnected"
 	case beds24.IsRateLimited(err):
 		return "error: rate limited"
+	case beds24.IsForbidden(err):
+		return "error: refused by Beds24"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "error: timeout"
 	default:

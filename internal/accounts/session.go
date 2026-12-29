@@ -200,6 +200,10 @@ func (s *Session) accessToken(ctx context.Context, force bool) (string, error) {
 			// "Token not valid"). Nothing we hold works any more.
 			return "", ErrDisconnected
 		}
+		// Anything else is passed on as it is. That includes 403, which
+		// Beds24 sends when it has switched API access off for the account:
+		// the refresh token is still good and works again once Beds24
+		// allows it, so the connection must not be declared dead.
 		return "", err
 	}
 	s.creds.AccessToken = fresh.Token

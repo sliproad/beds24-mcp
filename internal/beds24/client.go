@@ -85,11 +85,22 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("beds24: HTTP %d: %s", e.Status, e.Message)
 }
 
-// IsUnauthorized reports whether err means Beds24 rejected the token: it has
-// expired, was deleted, or lacks permission for the call.
+// IsUnauthorized reports whether err means Beds24 does not accept the
+// credential that was sent (HTTP 401): the token has expired, was deleted,
+// or never existed. A new token may help.
 func IsUnauthorized(err error) bool {
 	var apiErr *APIError
-	return errors.As(err, &apiErr) && (apiErr.Status == http.StatusUnauthorized || apiErr.Status == http.StatusForbidden)
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized
+}
+
+// IsForbidden reports whether err means Beds24 knows who is asking and says
+// no (HTTP 403). A new token does not help. Two causes have been seen: the
+// token lacks the permission for the call, and Beds24 has switched API
+// access off for the whole account ("API access becomes available once the
+// account has been approved"). APIError.Message carries Beds24's reason.
+func IsForbidden(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden
 }
 
 // IsRateLimited reports whether err means the account's credits are used up.

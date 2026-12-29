@@ -146,6 +146,11 @@ func (m *Manager) Connect(ctx context.Context, pasted string) (signin.Connection
 	tokens, err := m.api.ExchangeInviteCode(ctx, code, deviceName)
 	if err != nil {
 		var apiErr *beds24.APIError
+		if beds24.IsForbidden(err) && errors.As(err, &apiErr) && apiErr.Message != "" {
+			// Not about the code: Beds24 refuses the account itself, and says
+			// why. Its own words are the only useful thing to show.
+			return signin.Connection{}, &signin.UserError{Message: "Beds24 refused the connection and gave this reason: “" + Quote(apiErr.Message) + "” Nothing was connected."}
+		}
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && !beds24.IsRateLimited(err) {
 			return signin.Connection{}, &signin.UserError{Message: "Beds24 did not accept that invite code. A code expires 24 hours after it is created, and may stop working once it has been used. Create a new one and paste it here."}
 		}
@@ -283,4 +288,16 @@ func (m *Manager) EvictIdle(idle time.Duration) {
 			delete(m.sessions, id)
 		}
 	}
+}
+
+// Quote prepares a message from Beds24 for showing to a person or a model:
+// one line, and not longer than a couple of sentences. The text comes from
+// Beds24's servers, not from a guest, but it is still somebody else's text.
+func Quote(message string) string {
+	message = strings.Join(strings.Fields(message), " ")
+	const max = 300
+	if runes := []rune(message); len(runes) > max {
+		message = string(runes[:max]) + "…"
+	}
+	return message
 }
