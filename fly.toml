@@ -1,0 +1,77 @@
+# Fly.io configuration for the Beds24 demo MCP server.
+#
+# First deploy, once:
+#   fly apps create sliproad-beds24-mcp
+#   fly secrets set ENCRYPTION_KEY="$(openssl rand -base64 32)"
+#   fly deploy --build-arg VERSION="$(git rev-parse --short HEAD)"
+#
+# The README explains each step.
+
+# The app name is part of the public address and must be unique on Fly.io.
+# If you change it, change PUBLIC_URL below to match.
+app = "sliproad-beds24-mcp"
+
+# Frankfurt: close to Beds24's servers and to the people this demo is for.
+primary_region = "fra"
+
+# Fly sends this signal to stop the server; the server then finishes the
+# requests in progress (up to 10 seconds) before it exits. kill_timeout is how
+# long Fly waits before it stops the machine regardless.
+kill_signal = "SIGINT"
+kill_timeout = "15s"
+
+[env]
+  # What people paste into Claude or ChatGPT is this address plus /mcp.
+  # Claude compares it character by character with what the server reports
+  # about itself, so it has to be exactly the address in use.
+  PUBLIC_URL = "https://sliproad-beds24-mcp.fly.dev"
+  PORT = "8080"
+  DATABASE_PATH = "/data/beds24-mcp.db"
+  # Fly's proxy puts the visitor's IP address in this header. The rate limits
+  # use it. Safe here because all traffic arrives through that proxy.
+  CLIENT_IP_HEADER = "Fly-Client-IP"
+  LOG_LEVEL = "info"
+
+# ENCRYPTION_KEY is a secret and is NOT set here. Set it once with:
+#   fly secrets set ENCRYPTION_KEY="$(openssl rand -base64 32)"
+
+# The database lives on a volume, which survives restarts and deploys.
+# Without it, every deploy would disconnect every account.
+[[mounts]]
+  source = "beds24_mcp_data"
+  destination = "/data"
+  # The first deploy creates the volume with this size. The database is a few
+  # hundred kilobytes; 1 GB is the smallest volume there is.
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # One machine, always on. A volume belongs to exactly one machine, so there
+  # is only ever one; and a demo that people try on a whim should not make
+  # the first of them wait for a cold start. To save the few dollars a month
+  # instead, set auto_stop_machines = "stop" and min_machines_running = 0:
+  # the machine then sleeps when idle and wakes on the next request.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 200
+
+  # Fly asks /healthz every 15 seconds and stops routing to the machine while
+  # the answer is not 200. The server answers 503 when its database is gone.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+# The smallest machine is plenty: the server holds no data in memory and
+# spends its time waiting for Beds24.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
