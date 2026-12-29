@@ -1,0 +1,59 @@
+{{/*
+  The page someone sees when they open the server's address in a browser.
+  An MCP server is used by apps, not by people, so this page only says what
+  the address is for and how to use it.
+*/}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Beds24 connector · Slip Road</title>
+  <style nonce="{{.StyleNonce}}">
+    :root { --asphalt: #231F20; --paint: #E0E8E8; --amber: #FFB81C; --quiet: rgba(224, 232, 232, 0.8); --hairline: rgba(224, 232, 232, 0.2); }
+    * { box-sizing: border-box; }
+    html { color-scheme: dark; }
+    body { margin: 0; background: var(--asphalt); color: var(--paint); font: 400 1rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+    main { max-width: 40rem; padding: clamp(1.5rem, 6vw, 4rem) clamp(1.25rem, 6vw, 3rem) 4rem; }
+    h1 { margin: 0 0 1rem; font-size: clamp(1.75rem, 5vw, 2.25rem); font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
+    h2 { margin: 2.25rem 0 0.5rem; font-size: 1.125rem; font-weight: 700; }
+    p { margin: 0 0 1rem; }
+    ol { margin: 0 0 1rem; padding-left: 1.25rem; }
+    li { margin-bottom: 0.4rem; }
+    a { color: var(--paint); text-decoration: underline; text-decoration-color: var(--amber); text-underline-offset: 0.2em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+    .notice { display: inline-block; margin: 0 0 2rem; padding: 0.35rem 0.7rem; border: 1px solid var(--hairline); color: var(--quiet); font-size: 0.875rem; }
+    .address { display: block; margin: 0 0 1rem; padding: 0.8rem 0.9rem; background: var(--paint); color: var(--asphalt); font-weight: 600; overflow-wrap: anywhere; }
+    footer { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--hairline); color: var(--quiet); font-size: 0.875rem; }
+  </style>
+</head>
+<body>
+<main>
+  {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+
+  <h1>Beds24 inside Claude and ChatGPT</h1>
+  <p>This address is an MCP server: a connector that lets an AI assistant look up properties, availability and bookings in a Beds24 account, and change a booking after showing a preview.</p>
+
+  <h2>Connect it</h2>
+  <ol>
+    <li>In Claude or ChatGPT, add a custom connector with this address:</li>
+  </ol>
+  <span class="address">{{.MCPURL}}</span>
+  <ol start="2">
+    <li>Press Connect. A page from this server opens and asks for a Beds24 invite code, with the steps to create one.</li>
+    <li>Ask the assistant something, for example “who arrives tomorrow?”</li>
+  </ol>
+
+  <footer>
+    <p>
+      {{if .Links.Repository}}<a href="{{.Links.Repository}}">Source code and documentation</a>{{end}}
+      {{if .Links.Privacy}} · <a href="{{.Links.Privacy}}">Privacy policy</a>{{end}}
+      {{if .Links.Support}} · <a href="mailto:{{.Links.Support}}">{{.Links.Support}}</a>{{end}}
+    </p>
+    <p>Built by Slip Road. Version {{.Version}}.</p>
+  </footer>
+</main>
+</body>
+</html>
