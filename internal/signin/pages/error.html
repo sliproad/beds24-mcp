@@ -1,0 +1,26 @@
+{{/*
+  Shown when something is wrong and the browser cannot safely be sent back
+  to the app. It says what happened and what to do next, and nothing else.
+*/}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Title}} · {{.ServiceName}}</title>
+  {{template "style" .}}
+</head>
+<body>
+<main>
+  {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+  <h1>{{.Title}}</h1>
+  <p>{{.Message}}</p>
+  {{if .SupportEmail}}
+  <footer>
+    <p>If this keeps happening, write to <a href="mailto:{{.SupportEmail}}">{{.SupportEmail}}</a>.</p>
+  </footer>
+  {{end}}
+</main>
+</body>
+</html>

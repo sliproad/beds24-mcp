@@ -1,0 +1,70 @@
+{{/*
+  The connect page: the only page of this server a person normally sees.
+
+  html/template escapes every value according to where it stands (text,
+  attribute, URL), so nothing an app sends can become markup. The one
+  exception is .Vendor.Steps, which is trusted text written by the developer.
+*/}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Connect {{.Vendor.Name}} · {{.ServiceName}}</title>
+  {{template "style" .}}
+</head>
+<body>
+<main>
+  {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+
+  <h1>Connect your {{.Vendor.Name}} account</h1>
+  <p><strong>{{.AppName}}</strong> is asking to use your {{.Vendor.Name}} account through the {{.ServiceName}}.</p>
+  {{if .AppNote}}<p class="quiet">{{.AppNote}}</p>{{end}}
+
+  <h2>What it will be able to do</h2>
+  <ul>
+    {{range .Scopes}}<li>{{.Description}}</li>
+    {{end}}
+  </ul>
+
+  <h2>Get your {{.Vendor.CredentialName}}</h2>
+  <ol>
+    {{range .Vendor.Steps}}<li>{{.}}</li>
+    {{end}}
+  </ol>
+
+  {{/* The hidden "request" field carries the signed details of the app's
+       request. See authRequest in authorize.go. */}}
+  <form method="post" action="/authorize" autocomplete="off">
+    <input type="hidden" name="request" value="{{.Ticket}}">
+
+    <label for="credential">{{.Vendor.Name}} {{.Vendor.CredentialName}}</label>
+    <input id="credential" name="credential" type="text" required autofocus
+           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+
+    {{if .Problem}}<p class="problem" role="alert">{{.Problem}}</p>{{end}}
+
+    <p class="quiet return">When you press Connect, you are sent back to <strong>{{.ReturnHost}}</strong>.</p>
+    {{if .Loopback}}
+    <p class="problem">That address is this computer. Any program running here could be the one receiving the connection, so continue only if you started this from an app on this computer a moment ago.</p>
+    {{end}}
+
+    <div class="actions">
+      <button class="primary" type="submit" name="action" value="connect">Connect</button>
+      {{/* formnovalidate lets Cancel work while the field is empty. */}}
+      <button class="secondary" type="submit" name="action" value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+
+  <footer>
+    <p>What happens to the {{.Vendor.CredentialName}}: it is swapped at {{.Vendor.Name}} for a token. That token is stored encrypted and used only to carry out what you ask the app to do. The app never sees it. Disconnect the connector in the app to delete it.</p>
+    <p>
+      {{if .PrivacyURL}}<a href="{{.PrivacyURL}}">Privacy policy</a>{{end}}
+      {{if and .PrivacyURL .SupportEmail}} · {{end}}
+      {{if .SupportEmail}}<a href="mailto:{{.SupportEmail}}">{{.SupportEmail}}</a>{{end}}
+    </p>
+  </footer>
+</main>
+</body>
+</html>
