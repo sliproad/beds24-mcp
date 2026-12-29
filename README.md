@@ -1,0 +1,258 @@
+# Beds24 MCP server (demo)
+
+> **Demo, not production. Unofficial: not affiliated with Beds24.**
+> Built by [Slip Road](https://sliproad.dev) to show what a connector for a
+> property management system looks like. Use it with a test account and
+> invented guests.
+
+This server lets Claude, ChatGPT and other AI assistants work with a
+[Beds24](https://beds24.com) account. A person connects their own account
+once; after that the assistant can answer questions like "who arrives
+tomorrow?" and, with the person's approval, change a booking.
+
+It is a remote [MCP](https://modelcontextprotocol.io) server written in Go
+with the official Go SDK. It speaks Streamable HTTP, is stateless, and signs
+people in with OAuth.
+
+## Status
+
+- [x] Server, sign-in and nine tools, with an automated test suite
+- [x] Read-only run of every reading tool against a real Beds24 trial account
+- [ ] Deployed
+- [ ] Connected from Claude and from ChatGPT
+- [ ] MCP App, and a plugin with skills
+- [ ] Listed in the MCP registry
+
+## Connect in four steps
+
+The demo is not deployed yet, so it has no public address. Until the
+"Deployed" box above is ticked, run the server yourself (see
+[Run it locally](#run-it-locally)) and use its address in step 2. The public
+address will be written here once the server is live. Connect only to an
+address named in this file.
+
+1. **In Beds24**, open *Settings → Marketplace → API* and create an invite
+   code with these permissions: `bookings` (read and write),
+   `bookings-personal` (read), `inventory` (read), `properties` (read).
+   Leave the IP address field empty.
+2. **In Claude or ChatGPT**, add a custom connector with the server's
+   address followed by `/mcp`.
+3. **Press Connect.** A page from this server opens. Paste the invite code.
+4. **Ask something**: "Which guests arrive tomorrow?"
+
+To let the assistant look but not change anything, leave out `bookings`
+write in step 1. To let it see prices, add `bookings-financial` (read).
+Use a new invite code for each app you connect.
+
+## What the assistant can do
+
+| Tool | What it does | Changes data |
+| --- | --- | --- |
+| `list_properties` | Properties and their room types | no |
+| `get_availability` | Free nights per room type, and why the others are not free | no |
+| `list_arrivals_departures` | Guests arriving and leaving on a date | no |
+| `get_booking` | One booking in detail | no |
+| `search_bookings` | Bookings by guest name, dates, property or status | no |
+| `preview_booking_dates_change` | Works out a change of dates and returns a confirmation token | no |
+| `update_booking_dates` | Makes that change, given the token | **yes** |
+| `preview_booking_note` | Shows a staff note as it would be added and returns a confirmation token | no |
+| `add_booking_note` | Adds that note, given the token | **yes** |
+
+The connector cannot create, cancel or delete a booking. The Beds24 client in
+this repository has no code for it.
+
+## How a change is confirmed
+
+An assistant can be wrong, and it can be talked into things by text it reads.
+So no single call changes a booking.
+
+1. The assistant calls a **preview** tool. The server loads the booking,
+   works out the exact change, checks that it is possible, and returns a
+   summary to show the person together with a **confirmation token**.
+2. The assistant calls the **write** tool with the same values and the token.
+   The server works everything out again from scratch and makes the change
+   only if the token matches.
+
+A token is valid for ten minutes, for one use, for one account, for one tool,
+for exactly the values that were previewed, and only while the booking is
+still as the preview saw it. Anything else is refused and nothing is written.
+`internal/app/write_safety_test.go` tries each way around this and runs in CI
+under the step "A write without a valid confirmation token is refused".
+
+Two things the preview tells the person, because Beds24 will not:
+
+- Beds24 does not recalculate the price when dates change.
+- Beds24 does not check availability when a booking is changed. The server
+  checks it, and only moves a booking onto nights Beds24 shows as available.
+
+## How sign-in works
+
+Beds24 has no OAuth for other people's apps. It has invite codes: the account
+owner creates one and whoever holds it can get API tokens. This server puts
+an OAuth sign-in in front of that:
+
+1. The assistant asks the server for data and is told to sign in (HTTP 401).
+2. It opens this server's connect page in the person's browser.
+3. The person pastes a Beds24 invite code there, once.
+4. The server swaps the code for Beds24 tokens and stores them encrypted.
+5. The assistant receives this server's own tokens, never Beds24's.
+
+Access tokens last an hour. Refresh tokens last 30 days, are replaced on
+every use, and a reused one ends the connection. When an app disconnects, or
+has not used its connection for 30 days, the stored Beds24 credentials are
+deleted here and cancelled at Beds24.
+
+The sign-in code lives in `internal/signin` and knows nothing about Beds24,
+so that the next demo can reuse it.
+
+## What is stored and what is logged
+
+**Stored**, in one SQLite file:
+
+- the Beds24 tokens of each connected account, encrypted (AES-256-GCM)
+- SHA-256 hashes of the tokens this server issued (never the tokens)
+- the apps that registered, and their return addresses
+
+No bookings, no guest names, no prices. Every answer is fetched from Beds24
+when it is asked for.
+
+**Logged**: which tool ran, for which connection, how it ended and how long
+it took. Not the arguments and not the results, so no guest data reaches the
+logs. Tokens and invite codes are never logged.
+
+Guest e-mail addresses, phone numbers and postal addresses are not passed on
+to the assistant at all, although Beds24 returns them.
+
+## Run it locally
+
+You need Go 1.27. If yours is older than the version in `go.mod`, the `go`
+command downloads the right one by itself.
+
+```sh
+git clone https://github.com/sliproad/beds24-mcp.git
+cd beds24-mcp
+export ENCRYPTION_KEY="$(openssl rand -base64 32)"
+go run ./cmd/beds24-mcp
+```
+
+The server listens on <http://localhost:8080>; the MCP address is
+`http://localhost:8080/mcp`. Open the first address in a browser to see that
+it runs. The key above is new every time, so connections do not survive a
+restart; put a fixed key in a `.env` file to keep them (see `.env.example`).
+
+Hosted assistants cannot reach `localhost`. To try the local server use an
+MCP client on the same machine, for example Claude Code:
+
+```sh
+claude mcp add --transport http beds24 http://localhost:8080/mcp
+```
+
+## Tests
+
+```sh
+go test -race ./...
+```
+
+The tests need no network and no Beds24 account. They start the real server
+in-process, sign in through the real connect page, and call the tools with
+the SDK's own MCP client. Beds24 is replaced by `internal/beds24test`, an
+in-memory copy of the API whose behaviour was checked against the real one.
+
+Two more tests run against the real Beds24 API and only read. They are
+skipped unless you give them the refresh token of a test account:
+
+```sh
+BEDS24_REFRESH_TOKEN=... go test ./internal/beds24 ./internal/app -run TestLiveReadOnly -v
+```
+
+The second of them cannot write even by mistake: it lets `GET` requests
+through to Beds24 and blocks everything else.
+
+## Deploy to Fly.io
+
+The repository contains a `Dockerfile` and a `fly.toml` for one small machine
+with a volume for the database.
+
+```sh
+fly apps create sliproad-beds24-mcp
+fly secrets set ENCRYPTION_KEY="$(openssl rand -base64 32)"
+fly deploy --build-arg VERSION="$(git rev-parse --short HEAD)"
+```
+
+If you use another app name, change `app` and `PUBLIC_URL` in `fly.toml` to
+match: assistants compare the address you give them with the one the server
+reports, character by character.
+
+Keep a copy of the encryption key somewhere safe. Without it the stored
+credentials cannot be read, and every account has to connect again.
+
+## Settings
+
+All settings are environment variables. `.env.example` explains each one.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ENCRYPTION_KEY` | none, required | 32 random bytes in base64; encrypts stored credentials |
+| `PUBLIC_URL` | `http://localhost:PORT` | The server's public address, scheme and host only |
+| `PORT` | `8080` | Port to listen on |
+| `DATABASE_PATH` | `data/beds24-mcp.db` | The SQLite file |
+| `CLIENT_IP_HEADER` | empty | Header with the visitor's IP address, set by a trusted proxy (`Fly-Client-IP` on Fly.io) |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| `cmd/beds24-mcp` | The program: read settings, serve HTTP, stop cleanly |
+| `internal/app` | Puts the parts together; the end-to-end tests live here |
+| `internal/signin` | The OAuth sign-in: connect page, tokens, app registration |
+| `internal/tools` | The nine tools and what they tell the assistant |
+| `internal/accounts` | One connected Beds24 account: its tokens and its calls |
+| `internal/beds24` | A small client for the Beds24 API V2 |
+| `internal/confirm` | The confirmation token for the two-step writes |
+| `internal/store` | The SQLite database |
+| `internal/secret` | Encryption, signatures, random tokens |
+| `internal/httpserver` | Routes, security headers, health check |
+| `internal/beds24test` | The in-memory Beds24 used by the tests |
+
+Start reading at `internal/app/app.go`. Every file explains what it is for
+and why it does things the way it does.
+
+## Things to know about Beds24
+
+These shaped the tools, and they surprise people:
+
+- **"Available" means "open for sale".** A night can be unavailable although
+  nobody is booked, because it is closed in the Beds24 calendar. A new
+  account looks like that on every night until its calendar is set up.
+  `get_availability` reports such nights as `closed`, not as `booked`.
+- **Lists of bookings leave out guests who have already arrived**, unless the
+  request names dates. `search_bookings` therefore always names them.
+- **Prices need their own permission**, `bookings-financial`. Without it the
+  tools leave the price out instead of showing zero.
+- **Requests are metered**: by default 100 credits per five minutes for the
+  whole Beds24 account. One tool call makes between one and five requests.
+
+## Limits of this demo
+
+- One machine, one SQLite file. That is right for a demo and wrong for many
+  users.
+- A booking is only moved onto nights Beds24 shows as available. A night that
+  is closed for sale is refused even if nobody is booked; open it in Beds24
+  first, or make that change in Beds24.
+- For room types with several units, availability is checked for the room
+  type, not for the unit the guest is in.
+- Dates in the past cannot be checked, so a booking cannot be moved onto
+  them.
+- Apps that return to a custom address such as `myapp://callback` cannot
+  sign in. The MCP specification allows `https` and `localhost` only.
+
+## Security
+
+Please report a vulnerability to <support@sliproad.dev> and not in a public
+issue. See [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). Beds24 is a trademark of its owner; this project is not
+endorsed by or connected with it.
