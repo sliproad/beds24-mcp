@@ -1,0 +1,109 @@
+# Runs on every push to main and on every pull request.
+#
+# The demo spec asks for one thing to be proven here: that a write without a
+# valid confirmation token is refused by the server. That test has its own
+# step below, so its result is visible by name in every run.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the code. It needs no other permission.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes an older run pointless: cancel it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to an exact commit, with the version as a comment.
+      # A tag such as "v7" can be moved to different code later; a commit
+      # cannot.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # go.mod names the Go version, down to the patch release, and is
+          # the only place that does. When Go publishes a security fix, the
+          # vulnerability step below fails until go.mod is moved up to it.
+          go-version-file: go.mod
+
+      - name: Dependencies are the ones recorded in go.sum
+        run: go mod verify
+
+      - name: Code is formatted
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Static checks
+        run: go vet ./...
+
+      - name: A write without a valid confirmation token is refused
+        run: >
+          go test -race -count=1 -v
+          -run 'TestWriteIsRefusedWithoutMatchingConfirmation|TestPreviewedChangeIsMadeExactlyOnce|TestNoteIsPreviewedThenAdded|TestReadOnlyConnectionCannotWrite'
+          ./internal/app
+
+      - name: All tests
+        run: go test -race -count=1 ./...
+
+      - name: Known vulnerabilities in dependencies
+        uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
+        with:
+          repo-checkout: false
+          go-version-input: ""
+          go-version-file: go.mod
+
+  image:
+    name: Container image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build only. Nothing is pushed anywhere; deploying is done with
+      # `fly deploy`, by a person.
+      - name: Build the image
+        run: docker build --build-arg VERSION="${GITHUB_SHA::7}" -t beds24-mcp:ci .
+
+      - name: The server in the image starts and answers its health check
+        run: |
+          docker run -d --name server -p 8080:8080 \
+            -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            beds24-mcp:ci
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://localhost:8080/healthz; then
+              echo
+              # The server must not be running as root inside the container.
+              # /proc/1 belongs to whoever runs the container's main process.
+              user="$(docker exec server stat -c %U /proc/1)"
+              echo "server runs as: $user"
+              test "$user" = "app"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "the server did not become healthy"
+          docker logs server
+          exit 1
