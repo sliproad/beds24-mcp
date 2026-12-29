@@ -168,6 +168,10 @@ BEDS24_REFRESH_TOKEN=... go test ./internal/beds24 ./internal/app -run TestLiveR
 The second of them cannot write even by mistake: it lets `GET` requests
 through to Beds24 and blocks everything else.
 
+Run them rarely. Together they make 23 requests to a real account, and a
+vendor's API is not a test bench: see [CLAUDE.md](CLAUDE.md) for the rule
+this project follows.
+
 ## Deploy to Fly.io
 
 The repository contains a `Dockerfile` and a `fly.toml` for one small machine
