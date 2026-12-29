@@ -1,0 +1,21 @@
+# The local database. It holds encrypted Beds24 credentials and must never be
+# committed, encrypted or not.
+/data/
+
+# Local settings, which include the encryption key.
+.env
+.env.*
+!.env.example
+
+# Build output.
+/beds24-mcp
+/bin/
+*.test
+*.out
+
+# Editors, assistants and operating systems.
+.claude/
+.DS_Store
+.idea/
+.vscode/
+.zed/
