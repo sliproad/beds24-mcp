@@ -214,13 +214,17 @@ All settings are environment variables. `.env.example` explains each one.
 | `internal/secret` | Encryption, signatures, random tokens |
 | `internal/httpserver` | Routes, security headers, health check |
 | `internal/beds24test` | The in-memory Beds24 used by the tests |
+| `docs` | What the Beds24 API answers, call by call |
+| `scripts` | A read-only script that prints the shape of each answer |
 
 Start reading at `internal/app/app.go`. Every file explains what it is for
 and why it does things the way it does.
 
 ## Things to know about Beds24
 
-These shaped the tools, and they surprise people:
+[docs/beds24-api.md](docs/beds24-api.md) records each API call the connector
+makes and what Beds24 answers. These points shaped the tools, and they
+surprise people:
 
 - **"Available" means "open for sale".** A night can be unavailable although
   nobody is booked, because it is closed in the Beds24 calendar. A new
