@@ -18,7 +18,7 @@ people in with OAuth.
 
 - [x] Server, sign-in and ten tools, with an automated test suite
 - [x] Read-only run of every reading tool against a real Beds24 trial account
-- [ ] Deployed
+- [x] Deployed, at <https://sliproad-beds24-mcp.fly.dev>
 - [ ] Connected from Claude and from ChatGPT
 - [x] A view inside the conversation (an MCP App), run in a real browser
       against a stand-in for the app
@@ -29,18 +29,22 @@ people in with OAuth.
 
 ## Connect in four steps
 
-The demo is not deployed yet, so it has no public address. Until the
-"Deployed" box above is ticked, run the server yourself (see
-[Run it locally](#run-it-locally)) and use its address in step 2. The public
-address will be written here once the server is live. Connect only to an
-address named in this file.
+The demo runs at one address:
+
+```
+https://sliproad-beds24-mcp.fly.dev/mcp
+```
+
+Connect only to an address named in this file. It is a demo: use it with a
+test account, and expect it to be restarted or taken down without notice.
 
 1. **In Beds24**, open *Settings → Marketplace → API* and create an invite
    code with these permissions: `bookings` (read and write),
    `bookings-personal` (read), `inventory` (read), `properties` (read).
    Leave the IP address field empty.
-2. **In Claude or ChatGPT**, add a custom connector with the server's
-   address followed by `/mcp`.
+2. **In Claude or ChatGPT**, add a custom connector with the address above.
+   In ChatGPT this needs a plan that can add a custom MCP server; the free
+   plan cannot.
 3. **Press Connect.** A page from this server opens. Paste the invite code.
 4. **Ask something**: "Which guests arrive tomorrow?"
 
@@ -150,8 +154,7 @@ that Claude follows when a request matches them.
 | `morning-arrivals-check` | "Run the morning arrivals check." | Lists today's arrivals and departures, reads each arriving booking, and points out same-day turnovers, late arrivals and guests' requests. Reads only. |
 | `extend-a-stay` | "Extend the Smith stay by one night." | Finds the booking, previews the new dates with an availability check, shows what will change and what will not (the price), and makes the change only after a yes. |
 
-The plugin names the demo's public address, so it works once the "Deployed"
-box above is ticked.
+The plugin names the demo's public address.
 
 In Claude Code:
 
@@ -336,8 +339,11 @@ with a volume for the database.
 ```sh
 fly apps create sliproad-beds24-mcp
 fly secrets set ENCRYPTION_KEY="$(openssl rand -base64 32)"
-fly deploy --build-arg VERSION="$(git rev-parse --short HEAD)"
+fly deploy --ha=false --build-arg VERSION="$(git rev-parse --short HEAD)"
 ```
+
+`--ha=false` asks for one machine and not two: the database is a file on one
+volume, and a volume belongs to one machine.
 
 If you use another app name, change `app` and `PUBLIC_URL` in `fly.toml` to
 match: assistants compare the address you give them with the one the server

@@ -3,7 +3,7 @@
 # First deploy, once:
 #   fly apps create sliproad-beds24-mcp
 #   fly secrets set ENCRYPTION_KEY="$(openssl rand -base64 32)"
-#   fly deploy --build-arg VERSION="$(git rev-parse --short HEAD)"
+#   fly deploy --ha=false --build-arg VERSION="$(git rev-parse --short HEAD)"
 #
 # The README explains each step.
 
