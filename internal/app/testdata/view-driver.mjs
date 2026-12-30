@@ -198,6 +198,7 @@ try {
             rooms: [...doc.querySelectorAll(".room .name")].map((room) => room.textContent),
             days: [...doc.querySelectorAll(".grid .day")].map((day) => day.innerText.replace(/\\s+/g, " ").trim()),
             strip: [...doc.querySelectorAll(".strip .cell")].map((cell) => cell.className.replace("cell ", "") + " " + cell.querySelector(".dom").textContent),
+            focus: doc.activeElement ? (doc.activeElement.className || doc.activeElement.tagName) + " " + (doc.activeElement.textContent || "").slice(0, 40) : "",
             theme: doc.documentElement.getAttribute("data-theme"),
             background: win.getComputedStyle(doc.body).backgroundColor,
             font: win.getComputedStyle(doc.body).fontFamily,

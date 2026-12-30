@@ -196,6 +196,7 @@
     justify-content: space-between;
     gap: 10px 16px;
   }
+  .panel:focus { outline: none; }
   .panel .facts { min-width: 12rem; flex: 1 1 14rem; }
   .panel .card { margin-top: 14px; }
 
@@ -282,7 +283,7 @@
 </style>
 </head>
 <body>
-<main id="main" aria-live="polite"><p class="quiet">Loading…</p></main>
+<main id="main"><p class="quiet" role="status">Loading…</p></main>
 <footer>Unofficial demo by Slip Road. Not affiliated with Beds24.</footer>
 
 <script>
@@ -494,9 +495,23 @@ function tellAssistant(text) {
 // drawn without asking Beds24 again.
 let chart = null;
 let selectedId = null;
+// Where the keyboard focus goes after the next drawing of the chart, when
+// the code that asks for the drawing knows: "panel", or nothing.
+let focusAfterDraw = null;
 
 function renderChart(data) {
   chart = data;
+  // Drawing replaces every element, including the one that has the keyboard
+  // focus. Remember where the focus was, to put it back afterwards: on the
+  // same stay, or on the panel when it was on a button inside it. A button
+  // that was pressed and then switched off has lost the focus already; the
+  // code that did that says where the focus belongs (focusAfterDraw).
+  const focused = document.activeElement;
+  let refocus = focusAfterDraw;
+  focusAfterDraw = null;
+  if (refocus) { /* already decided */ }
+  else if (focused && focused.closest && focused.closest(".panel")) refocus = "panel";
+  else if (focused && focused.dataset && focused.dataset.booking) refocus = focused.dataset.booking;
   const first = dayNumber(data.first_night);
   const last = dayNumber(data.last_night);
   if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) {
@@ -582,6 +597,7 @@ function renderChart(data) {
       const bar = el("button", {
         type: "button",
         class: "stay" + (booking.status === "request" ? " request" : "") + (stay.arrival < first ? " from-before" : "") + (stay.departure > last + 1 ? " runs-on" : ""),
+        "data-booking": booking.booking_id,
         "aria-pressed": booking.booking_id === selectedId ? "true" : "false",
         "aria-label": [guestName(booking), booking.room, span(stay.arrival, stay.departure) + ", " + nightsText(stay.departure - stay.arrival), STATUS_WORDS[booking.status] || booking.status].filter(Boolean).join(". "),
         title: guestName(booking),
@@ -607,6 +623,11 @@ function renderChart(data) {
     below && el("p", { class: "below", text: below }),
     selected && panelFor(selected),
   );
+
+  let target = null;
+  if (refocus === "panel") target = document.querySelector(".panel");
+  else if (refocus) target = [...document.querySelectorAll(".stay")].find((bar) => bar.dataset.booking === refocus);
+  if (target) target.focus({ preventScroll: true });
 }
 
 function select(bookingId) {
@@ -630,7 +651,12 @@ function panelFor(booking) {
     el("p", { class: "quiet", text: [STATUS_WORDS[booking.status] || booking.status, source, "Booking " + booking.booking_id].filter(Boolean).join(". ") + "." }));
 
   const top = el("div", { class: "top" }, facts);
-  const panel = el("section", { class: "panel", "aria-label": "Selected booking" }, top);
+  // Announced to a screen reader when it changes. The chart above is not:
+  // it is redrawn whole on every press, and reading it out again each time
+  // would bury the one thing that changed.
+  // tabindex -1: the panel can be given the focus by the page (see
+  // renderChart) without becoming a stop of its own for the Tab key.
+  const panel = el("section", { class: "panel", "aria-label": "Selected booking", "aria-live": "polite", tabindex: "-1" }, top);
 
   if (panelState && panelState.node) {
     panel.append(panelState.node);
@@ -662,6 +688,7 @@ async function previewExtension(booking, button) {
     panelState = { node: el("p", { class: "problem", text: error.timedOut
       ? "No answer came back in time. Nothing was changed. Try again, or ask for the change in the conversation."
       : "This app did not check the change for the view. Nothing was changed. Ask for it in the conversation." + appSaid(error) }) };
+    focusAfterDraw = "panel";
     renderChart(chart);
     return;
   }
@@ -671,7 +698,10 @@ async function previewExtension(booking, button) {
   } else {
     panelState = { node: el("div", { class: "card" }, datesBody(preview, { inChart: true })) };
   }
-  if (booking.booking_id === selectedId) renderChart(chart);
+  if (booking.booking_id === selectedId) {
+    focusAfterDraw = "panel";
+    renderChart(chart);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -757,6 +787,7 @@ function datesBody(preview, options) {
         const shown = (chart.bookings || []).find((entry) => entry.booking_id === booking.booking_id);
         if (shown) { shown.arrival = arrival; shown.departure = departure; shown.nights = nights; }
         panelState = { node: el("div", { class: "card" }, doneLines("The stay is now " + span(dayNumber(arrival), dayNumber(departure)) + ", " + nightsText(nights) + ".")) };
+        focusAfterDraw = "panel";
         renderChart(chart);
         return null;
       }
@@ -823,7 +854,9 @@ function doneLines(detail) {
 // it only if the token fits (see spendConfirmation in write.go), so this page
 // cannot change anything that was not previewed.
 function confirmation(change) {
-  const box = el("div", { class: "confirmation" });
+  // What happens in this box (changing, changed, refused, expired) is
+  // announced to a screen reader.
+  const box = el("div", { class: "confirmation", "aria-live": "polite" });
   const expires = Date.parse(change.expiresAt || "");
 
   function expired() {

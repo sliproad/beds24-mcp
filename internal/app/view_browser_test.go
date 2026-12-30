@@ -291,6 +291,7 @@ func TestViewInABrowser(t *testing.T) {
 		Rooms         []string `json:"rooms"`
 		Days          []string `json:"days"`
 		Strip         []string `json:"strip"`
+		Focus         string   `json:"focus"`
 		Theme         string   `json:"theme"`
 		Background    string   `json:"background"`
 		Font          string   `json:"font"`
@@ -401,6 +402,12 @@ func TestViewInABrowser(t *testing.T) {
 		wantContains(t, panel.Text, "10–14 January 2027, 4 nights, 2 adults")
 		wantContains(t, panel.Text, "Confirmed. Booked directly.")
 		wantEqual(t, "buttons under the selected stay", strings.Join(panel.Buttons[len(panel.Buttons)-1:], ""), "Extend by one night")
+		// Drawing the chart again replaces every element. The keyboard focus
+		// must come out of that on the stay that was pressed, and after the
+		// next press inside the panel, where the preview has appeared.
+		wantContains(t, panel.Focus, "stay")
+		wantContains(t, panel.Focus, "Ana Horvat")
+		wantContains(t, report.Scenes["chart"].Snaps["preview"].Focus, "panel")
 
 		preview := report.Scenes["chart"].Snaps["preview"]
 		wantEqual(t, "the nights of the change", strings.Join(preview.Strip, ", "), "kept 10, kept 11, kept 12, kept 13, added 14")
