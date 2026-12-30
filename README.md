@@ -23,6 +23,8 @@ people in with OAuth.
 - [x] A view inside the conversation (an MCP App), run in a real browser
       against a stand-in for the app
 - [x] A plugin with two skills
+- [x] Invented data for a test account, and twenty prompts to test with
+- [ ] The twenty prompts run in Claude and in ChatGPT, with the pass rate
 - [ ] Listed in the MCP registry
 
 ## Connect in four steps
@@ -309,6 +311,20 @@ description and had not been run against the live API when this was written
 Beds24 hands it out, connects to it through the real sign-in, and asks the
 server the questions of a demonstration.
 
+Run again later, the program puts its own bookings back as planned: dates
+that were moved and notes that were added while trying the connector out.
+That makes a demonstration, and the test below, repeatable.
+
+## Twenty prompts
+
+[docs/prompts.md](docs/prompts.md) lists twenty things a person at a front
+desk would type, each with what should happen: thirteen that look things up
+and seven that change a booking or try to, among them a cancellation the
+connector cannot do and a guest's comment that tries to give the assistant
+orders. They are written for the invented data above, and the pass rate in
+Claude and in ChatGPT is recorded at the end of that page. They have not
+been run yet.
+
 ## Deploy to Fly.io
 
 The repository contains a `Dockerfile` and a `fly.toml` for one small machine
@@ -358,7 +374,7 @@ All settings are environment variables. `.env.example` explains each one.
 | `internal/beds24test` | The in-memory Beds24 used by the tests |
 | `internal/demodata` | The invented data, and how it gets into a test account |
 | `plugin` | The Claude plugin: the connector's address and two skills |
-| `docs` | What the Beds24 API answers, call by call |
+| `docs` | What the Beds24 API answers, call by call, and the twenty test prompts |
 | `scripts` | A read-only script that prints the shape of each answer |
 
 Start reading at `internal/app/app.go`. Every file explains what it is for

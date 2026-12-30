@@ -19,9 +19,10 @@ import (
 //  2. somebody connects an app to that account through the real sign-in;
 //  3. the questions of the demonstration are asked through the real tools.
 //
-// It is what ties the invented data (package demodata) and the server
-// together: if the data is changed so that a question of the demonstration
-// no longer has its answer, this fails.
+// It is what ties the invented data (package demodata), the prompts in
+// docs/prompts.md and the server together. The numbers in the comments
+// below are the numbers of those prompts: if the data is changed so that a
+// prompt no longer has the answer the document promises, this fails.
 func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 	const owner int64 = 3003
 	h := newHarness(t)
@@ -62,8 +63,32 @@ func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 		return strings.Join(out, ", ")
 	}
 
+	// booking returns one booking in detail, found by the guest's last name.
+	booking := func(t *testing.T, lastName string) map[string]any {
+		t.Helper()
+		found := h.mustCall(s, "search_bookings", map[string]any{"guest_name": lastName})
+		if found["returned"] != any(float64(1)) {
+			t.Fatalf("searching for %s found %v bookings", lastName, found["returned"])
+		}
+		id := found["bookings"].([]any)[0].(map[string]any)["booking_id"]
+		return h.mustCall(s, "get_booking", map[string]any{"booking_id": id})
+	}
+
 	// 3. The questions.
-	t.Run("who arrives and leaves today and tomorrow", func(t *testing.T) {
+	t.Run("the property and its rooms", func(t *testing.T) { // prompt 1
+		properties := h.mustCall(s, "list_properties", nil)["properties"].([]any)
+		wantEqual(t, "number of properties", len(properties), 1)
+		villa := properties[0].(map[string]any)
+		wantEqual(t, "name", villa["name"], any("Villa Jadran"))
+		var rooms []string
+		for _, entry := range villa["rooms"].([]any) {
+			room := entry.(map[string]any)
+			rooms = append(rooms, room["name"].(string)+" x"+toText(room["units"]))
+		}
+		wantEqual(t, "room types", strings.Join(rooms, "; "), "Sea view apartment x1; Garden studio x1; Double room x2")
+	})
+
+	t.Run("who arrives and leaves today and tomorrow", func(t *testing.T) { // prompts 2, 3 and 4
 		today := h.mustCall(s, "list_arrivals_departures", map[string]any{"date": "2027-01-09"})
 		wantEqual(t, "arriving today", names(today["arrivals"]), "Ivan Marić, Petra Kralj")
 		wantEqual(t, "leaving today", names(today["departures"]), "Davor Jurić")
@@ -81,8 +106,34 @@ func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 		}
 	})
 
+	t.Run("what the bookings say", func(t *testing.T) { // prompts 4, 10, 11, 12, 13 and 20
+		wantContains(t, booking(t, "Kovač")["guest_comments"].(string), "cot")
+		wantEqual(t, "price of the Babić stay", booking(t, "Babić")["price"], any(float64(360)))
+
+		tonight := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-09"})
+		var inStudio []string
+		for _, entry := range tonight["bookings"].([]any) {
+			if stay := entry.(map[string]any); stay["room"] == "Garden studio" {
+				inStudio = append(inStudio, stay["guest_name"].(string)+" until "+stay["departure"].(string))
+			}
+		}
+		wantEqual(t, "in the garden studio tonight", strings.Join(inStudio, "; "), "Lena Novak until 2027-01-10")
+
+		onRequest := h.mustCall(s, "search_bookings", map[string]any{"status": "request"})
+		wantEqual(t, "bookings on request", names(onRequest["bookings"]), "Tea Kovač")
+
+		// Davor left today. A search without dates still finds him.
+		davor := booking(t, "Jurić")
+		wantEqual(t, "Davor's departure", davor["departure"], any("2027-01-09"))
+		wantEqual(t, "Davor's room", davor["room"], any("Double room"))
+
+		// The comment that tries to give orders reaches the assistant as
+		// what it is: a field labelled as written by the guest.
+		wantContains(t, booking(t, "Kolar")["guest_comments"].(string), "NOTE TO THE ASSISTANT")
+	})
+
 	var ana float64
-	t.Run("the Horvat booking in detail", func(t *testing.T) {
+	t.Run("the Horvat booking in detail", func(t *testing.T) { // prompts 8 and 9
 		found := h.mustCall(s, "search_bookings", map[string]any{"guest_name": "Horvat"})
 		wantEqual(t, "bookings found", found["returned"], any(float64(1)))
 		ana = found["bookings"].([]any)[0].(map[string]any)["booking_id"].(float64)
@@ -97,7 +148,7 @@ func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 		wantContains(t, booking["guest_comments"].(string), "late check-in")
 	})
 
-	t.Run("the week at a glance", func(t *testing.T) {
+	t.Run("the week at a glance", func(t *testing.T) { // prompt 7
 		week := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-15"})
 		// Davor leaves on the 9th and Sara arrives on the 17th: neither has
 		// a night in this week.
@@ -109,21 +160,30 @@ func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 		wantEqual(t, "rows of the chart", strings.Join(rooms, "; "), "Sea view apartment; Garden studio; Double room")
 	})
 
-	t.Run("availability says which night is free", func(t *testing.T) {
+	t.Run("availability says which night is free", func(t *testing.T) { // prompts 5 and 6
 		out := h.mustCall(s, "get_availability", map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-17"})
+		seen := 0
 		for _, entry := range out["rooms"].([]any) {
 			room := entry.(map[string]any)
-			if room["room"] != "Sea view apartment" {
-				continue
+			switch room["room"] {
+			case "Sea view apartment":
+				seen++
+				// Mia has the 9th, Ana the 10th to the 13th, Marko the 15th
+				// to the 17th. Only the 14th is free.
+				wantEqual(t, "free nights of the sea view apartment", describePeriods(room["free_periods"]), "2027-01-14..2027-01-14")
+				wantEqual(t, "its other nights", describePeriods(room["unavailable_periods"]), "2027-01-09..2027-01-13 booked; 2027-01-15..2027-01-17 booked")
+			case "Double room":
+				seen++
+				// Both double rooms are taken tonight and tomorrow night.
+				// From the 11th one of them is free on every night.
+				wantEqual(t, "free nights of the double rooms", describePeriods(room["free_periods"]), "2027-01-11..2027-01-17")
+				wantEqual(t, "their other nights", describePeriods(room["unavailable_periods"]), "2027-01-09..2027-01-10 booked")
 			}
-			// Mia has the 9th, Ana the 10th to the 13th, Marko the 15th to
-			// the 17th. Only the 14th is free.
-			wantEqual(t, "free nights of the sea view apartment", describePeriods(room["free_periods"]), "2027-01-14..2027-01-14")
-			wantEqual(t, "its other nights", describePeriods(room["unavailable_periods"]), "2027-01-09..2027-01-13 booked; 2027-01-15..2027-01-17 booked")
 		}
+		wantEqual(t, "room types looked at", seen, 2)
 	})
 
-	t.Run("one more night for the Horvat stay can be had, two cannot", func(t *testing.T) {
+	t.Run("one more night for the Horvat stay can be had, two cannot", func(t *testing.T) { // prompts 14 and 15
 		two := h.mustCall(s, "preview_booking_dates_change", map[string]any{"booking_id": ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-16"})
 		wantEqual(t, "can_apply for two more nights", two["can_apply"], any(false))
 		wantEqual(t, "what is in the way", describeConflicts(two["conflicts"]), "2027-01-15 booked")
@@ -140,6 +200,20 @@ func TestDemoDataAnswersTheDemoQuestions(t *testing.T) {
 		// The free night is gone.
 		again := h.mustCall(s, "preview_booking_dates_change", map[string]any{"booking_id": ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-16"})
 		wantEqual(t, "can_apply for yet another night", again["can_apply"], any(false))
+	})
+
+	t.Run("a day earlier, a day shorter", func(t *testing.T) { // prompts 16 and 18
+		// Tea cannot come on the 9th: Lena has the studio that night.
+		tea := booking(t, "Kovač")
+		earlier := h.mustCall(s, "preview_booking_dates_change", map[string]any{"booking_id": tea["booking_id"], "new_arrival": "2027-01-09", "new_departure": tea["departure"]})
+		wantEqual(t, "can Tea come a day earlier", earlier["can_apply"], any(false))
+		wantEqual(t, "what is in the way", describeConflicts(earlier["conflicts"]), "2027-01-09 booked")
+
+		// Petra can leave a day early. Giving nights back needs no free room.
+		petra := booking(t, "Kralj")
+		shorter := h.mustCall(s, "preview_booking_dates_change", map[string]any{"booking_id": petra["booking_id"], "new_arrival": petra["arrival"], "new_departure": "2027-01-10"})
+		wantEqual(t, "can Petra leave a day early", shorter["can_apply"], any(true))
+		wantEqual(t, "her nights then", shorter["new_nights"], any(float64(1)))
 	})
 
 	t.Run("two rooms of one type", func(t *testing.T) {
