@@ -133,6 +133,9 @@ func New(o Options) (*App, error) {
 		Title:      "Beds24 (unofficial demo by Slip Road)",
 		Version:    o.Version,
 		WebsiteURL: cfg.RepositoryURL,
+		// The picture an app shows next to the connector's name. It is Slip
+		// Road's mark, not Beds24's: the connector is ours and unofficial.
+		Icons: []mcp.Icon{{Source: cfg.PublicURL + httpserver.IconPath, MIMEType: "image/png", Sizes: []string{"512x512"}}},
 	}, &mcp.ServerOptions{
 		Instructions: tools.Instructions,
 		// Say exactly what this server supports: tools, and resources (the

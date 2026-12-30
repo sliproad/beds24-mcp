@@ -43,6 +43,27 @@ func TestServerBasics(t *testing.T) {
 		}
 	})
 
+	t.Run("the connector has a picture, and says where it is", func(t *testing.T) {
+		for _, path := range []string{"/icon.png", "/favicon.ico"} {
+			resp := h.get(path)
+			wantEqual(t, "status of "+path, resp.Code, http.StatusOK)
+			wantEqual(t, "content type of "+path, resp.Header().Get("Content-Type"), "image/png")
+			if !strings.HasPrefix(resp.Body.String(), "\x89PNG\r\n") {
+				t.Errorf("%s is not a PNG file", path)
+			}
+		}
+		// An app learns the address when it asks the server who it is.
+		s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)
+		info := s.InitializeResult().ServerInfo
+		if len(info.Icons) != 1 {
+			t.Fatalf("the server names %d icons, want 1", len(info.Icons))
+		}
+		wantEqual(t, "icon address", info.Icons[0].Source, issuer+"/icon.png")
+		wantEqual(t, "icon type", info.Icons[0].MIMEType, "image/png")
+		// The pages may load pictures from this server and from nowhere else.
+		wantContains(t, h.get("/").Header().Get("Content-Security-Policy"), "img-src 'self'")
+	})
+
 	t.Run("every response carries the baseline headers", func(t *testing.T) {
 		for _, path := range []string{"/", "/healthz", "/.well-known/oauth-authorization-server", "/no-such-page"} {
 			headers := h.get(path).Header()

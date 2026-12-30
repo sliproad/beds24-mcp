@@ -542,10 +542,14 @@ func (s *Server) writePage(w http.ResponseWriter, status int, name string, data 
 	// Content-Security-Policy is a list of what the page may load and do.
 	// Everything is forbidden (default-src 'none') except the page's own
 	// <style> block, identified by a random value that changes on every
-	// response. There is no script on the page and none can be added.
+	// response, and pictures from this server. The page contains no picture;
+	// the rule is for the icon a browser fetches by itself to show in the
+	// tab (/favicon.ico), so that the page looks like it belongs to
+	// somebody. There is no script on the page and none can be added.
 	policy := []string{
 		"default-src 'none'",
 		"style-src 'nonce-" + nonce + "'",
+		"img-src 'self'",
 		"frame-ancestors 'none'",
 		"base-uri 'none'",
 	}

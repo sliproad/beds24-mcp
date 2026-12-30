@@ -8,6 +8,7 @@
 //	POST /register, GET+POST /authorize, POST /token, POST /revoke   sign-in
 //	GET  /healthz                            for the hosting platform
 //	GET  /                                   a page for people who open the address
+//	GET  /icon.png, /favicon.ico             the picture apps show next to the connector
 //
 // Everything about signing in lives in package signin and everything about
 // tools in package tools. This package only connects them to the network and
@@ -34,6 +35,15 @@ import (
 
 //go:embed home.html
 var homeFiles embed.FS
+
+// iconPNG is Slip Road's mark, 512 pixels square. Apps show it next to the
+// connector's name, and browsers in the tab of its pages.
+//
+//go:embed icon.png
+var iconPNG []byte
+
+// IconPath is where the icon is served.
+const IconPath = "/icon.png"
 
 // Options is what New needs.
 type Options struct {
@@ -123,6 +133,10 @@ func New(o Options) http.Handler {
 	// --- For the platform and for people ------------------------------------
 	mux.HandleFunc("GET /healthz", health(o.Store, o.Version))
 	mux.Handle("GET /{$}", home(o)) // {$} matches "/" exactly, not every path
+	// The same picture under two addresses: the one the server names when an
+	// app asks who it is, and the one a browser asks for without being told.
+	mux.HandleFunc("GET "+IconPath, icon)
+	mux.HandleFunc("GET /favicon.ico", icon)
 
 	// --- Around everything ----------------------------------------------------
 	var handler http.Handler = mux
@@ -152,6 +166,15 @@ func health(st *store.Store, version string) http.HandlerFunc {
 	}
 }
 
+// icon serves the connector's picture.
+func icon(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	// It changes only with a new version of the server; a day is short
+	// enough for that and long enough to spare the round trips.
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(iconPNG)
+}
+
 // home serves a small page for people who open the server's address in a
 // browser. An MCP server has nothing to show there, so the page says what
 // this is and how to use it.
@@ -171,7 +194,9 @@ func home(o Options) http.Handler {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.StyleNonce+"'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		// Nothing may be loaded except the page's own style block and
+		// pictures from this server, which is the icon in the browser's tab.
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.StyleNonce+"'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if err := page.Execute(w, view); err != nil {
 			o.Logger.Error("rendering home page", "error", err)
 		}
