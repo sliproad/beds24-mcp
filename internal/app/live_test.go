@@ -141,8 +141,8 @@ func TestLiveReadOnlyTools(t *testing.T) {
 		out := structured(t, preview)
 		// The summary names the guest, so only its ending is logged.
 		_, reason, _ := strings.Cut(out["summary"].(string), ": ")
-		t.Logf("preview_booking_dates_change (one night longer): can_apply=%v, conflicting nights=%v, reason: %s, %d warnings",
-			out["can_apply"], out["conflicting_nights"], reason, len(out["warnings"].([]any)))
+		t.Logf("preview_booking_dates_change (one night longer): can_apply=%v, conflicts=%s, reason: %s, %d warnings",
+			out["can_apply"], describeConflicts(out["conflicts"]), reason, len(out["warnings"].([]any)))
 	}
 	note := h.callTool(s, "preview_booking_note", map[string]any{"booking_id": id, "note": "Read-only check by the connector's test suite. Not saved."})
 	t.Logf("preview_booking_note: refused=%v, token issued=%v", note.IsError, !note.IsError && structured(t, note)["confirmation_token"] != nil)

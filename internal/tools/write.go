@@ -76,16 +76,16 @@ type bookingDatesIn struct {
 }
 
 type previewBookingDatesOut struct {
-	Booking           BookingOut `json:"booking" jsonschema:"the booking as it is now"`
-	NewArrival        string     `json:"new_arrival"`
-	NewDeparture      string     `json:"new_departure"`
-	NewNights         int        `json:"new_nights"`
-	CanApply          bool       `json:"can_apply" jsonschema:"false when the change is not possible; summary says why"`
-	ConflictingNights []string   `json:"conflicting_nights" jsonschema:"added nights on which Beds24 does not show the room as available"`
-	Warnings          []string   `json:"warnings" jsonschema:"things the person should know before agreeing"`
-	Summary           string     `json:"summary" jsonschema:"the change in one sentence, to show to the person"`
-	ConfirmationToken string     `json:"confirmation_token,omitempty" jsonschema:"give this to update_booking_dates, with the same booking_id and dates. Absent when can_apply is false"`
-	ExpiresAt         string     `json:"expires_at,omitempty" jsonschema:"when the confirmation_token stops working"`
+	Booking           BookingOut    `json:"booking" jsonschema:"the booking as it is now"`
+	NewArrival        string        `json:"new_arrival"`
+	NewDeparture      string        `json:"new_departure"`
+	NewNights         int           `json:"new_nights"`
+	CanApply          bool          `json:"can_apply" jsonschema:"false when the change is not possible; summary says why"`
+	Conflicts         []conflictOut `json:"conflicts" jsonschema:"the added nights the booking cannot be given, each with the reason. Empty when can_apply is true"`
+	Warnings          []string      `json:"warnings" jsonschema:"things the person should know before agreeing"`
+	Summary           string        `json:"summary" jsonschema:"the change in one sentence, to show to the person"`
+	ConfirmationToken string        `json:"confirmation_token,omitempty" jsonschema:"give this to update_booking_dates, with the same booking_id and dates. Absent when can_apply is false"`
+	ExpiresAt         string        `json:"expires_at,omitempty" jsonschema:"when the confirmation_token stops working"`
 }
 
 type updateBookingDatesIn struct {
@@ -123,12 +123,19 @@ type nightConflict struct {
 	state nightState
 }
 
-// conflictNights lists the dates of the conflicts. It always returns a list,
-// never null, because the result's JSON has to match its schema.
-func conflictNights(conflicts []nightConflict) []string {
-	out := make([]string, 0, len(conflicts))
+// conflictOut is one added night that a booking cannot be given, as the
+// preview reports it.
+type conflictOut struct {
+	Night  string     `json:"night" jsonschema:"the night, YYYY-MM-DD"`
+	Reason nightState `json:"reason" jsonschema:"booked: another guest has the room. closed: nobody is booked, but the night is not open for sale in the Beds24 calendar. unavailable: not available, and Beds24 did not say why. no_data: Beds24 gave no answer for this night; it reports from today on"`
+}
+
+// conflictsOut converts the conflicts for the result. It always returns a
+// list, never null, because the result's JSON has to match its schema.
+func conflictsOut(conflicts []nightConflict) []conflictOut {
+	out := make([]conflictOut, 0, len(conflicts))
 	for _, conflict := range conflicts {
-		out = append(out, conflict.night)
+		out = append(out, conflictOut{Night: conflict.night, Reason: conflict.state})
 	}
 	return out
 }
@@ -229,19 +236,19 @@ func (t *toolset) previewBookingDatesChange(ctx context.Context, session *accoun
 		return previewBookingDatesOut{}, err
 	}
 	out := previewBookingDatesOut{
-		Booking:           plan.summary,
-		NewArrival:        plan.arrival,
-		NewDeparture:      plan.departure,
-		NewNights:         nightsBetween(plan.arrival, plan.departure),
-		CanApply:          len(plan.conflicts) == 0,
-		ConflictingNights: conflictNights(plan.conflicts),
-		Warnings:          plan.warnings,
+		Booking:      plan.summary,
+		NewArrival:   plan.arrival,
+		NewDeparture: plan.departure,
+		NewNights:    nightsBetween(plan.arrival, plan.departure),
+		CanApply:     len(plan.conflicts) == 0,
+		Conflicts:    conflictsOut(plan.conflicts),
+		Warnings:     plan.warnings,
 	}
 	who := describeBooking(plan.summary)
 	if !out.CanApply {
 		// No token is issued for a change that cannot be made.
 		out.Summary = fmt.Sprintf("%s cannot be moved to %s – %s: %s.",
-			who, plan.arrival, plan.departure, explainConflicts(plan.summary.Room, plan.conflicts))
+			upperFirst(who), plan.arrival, plan.departure, explainConflicts(plan.summary.Room, plan.conflicts))
 		return out, nil
 	}
 
@@ -584,6 +591,16 @@ func (t *toolset) spendConfirmation(ctx context.Context, token string, change co
 		return refuse("This confirmation_token was already used; a token makes one change. Nothing was changed. To change booking %d again, call %s again.", bookingID, previewTool)
 	}
 	return err
+}
+
+// upperFirst returns text with its first letter as a capital, for starting
+// a sentence with it.
+func upperFirst(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
+	}
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 // describeBooking names a booking the way a person would: guest, room,

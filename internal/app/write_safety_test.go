@@ -235,7 +235,7 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 
 	// Marko arrives on the 15th, so Ana cannot stay until the 17th.
 	preview := impossible(t, map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-17"})
-	wantEqual(t, "conflicting_nights", toText(preview["conflicting_nights"]), "2027-01-15\n2027-01-16")
+	wantEqual(t, "conflicts", describeConflicts(preview["conflicts"]), "2027-01-15 booked; 2027-01-16 booked")
 	wantContains(t, preview["summary"].(string), "Sea view apartment is booked by another guest on 2027-01-15, 2027-01-16")
 
 	t.Run("a night that is closed for sale is not called booked", func(t *testing.T) {
@@ -271,7 +271,7 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 		preview := impossible(t, map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-07", "new_departure": "2027-01-14"})
 		wantContains(t, preview["summary"].(string), "Beds24 gave no availability for Sea view apartment on 2027-01-07, 2027-01-08")
 		// The night of the 9th itself is free and is not listed.
-		wantEqual(t, "conflicting_nights", toText(preview["conflicting_nights"]), "2027-01-07\n2027-01-08")
+		wantEqual(t, "conflicts", describeConflicts(preview["conflicts"]), "2027-01-07 no_data; 2027-01-08 no_data")
 	})
 
 	// Without the permission to see prices, the price warning is still

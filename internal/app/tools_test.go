@@ -423,6 +423,17 @@ func guestNames(v any) string {
 	return strings.Join(names, "; ")
 }
 
+// describeConflicts writes the conflicts of a preview on one line, for
+// example "2027-01-15 booked; 2027-01-16 booked".
+func describeConflicts(v any) string {
+	var parts []string
+	for _, entry := range v.([]any) {
+		conflict := entry.(map[string]any)
+		parts = append(parts, fmt.Sprintf("%v %v", conflict["night"], conflict["reason"]))
+	}
+	return strings.Join(parts, "; ")
+}
+
 // describePeriods writes a list of periods from a tool result on one line,
 // for example "2027-01-10..2027-01-13 booked; 2027-01-15..2027-01-17 booked".
 func describePeriods(v any) string {
