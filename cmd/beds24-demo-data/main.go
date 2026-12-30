@@ -17,6 +17,10 @@
 //
 // It follows the rule in CLAUDE.md: a whole run is about eleven requests,
 // and it can be run again after a failure without making anything twice.
+//
+// Run again later, it puts its bookings back as planned. That needs access
+// to the account again: a new invite code, or -keep-access on the first run,
+// which keeps the program's access in a local file until -forget removes it.
 package main
 
 import (
@@ -50,7 +54,8 @@ func run() error {
 	dryRun := flag.Bool("dry-run", false, "print the plan with its dates and contact nobody")
 	dayFlag := flag.String("day", "", "the day the data is laid out around, YYYY-MM-DD (default: today)")
 	force := flag.Bool("force", false, "go ahead in an account that has several properties or bookings of its own")
-	forget := flag.Bool("forget", false, "remove the access a run that did not finish has kept, and do nothing else")
+	keep := flag.Bool("keep-access", false, "keep the program's access to the account after a clean run, so that it can be run again later without a new invite code; -forget removes it")
+	forget := flag.Bool("forget", false, "remove the access the program has kept, and do nothing else")
 	baseURL := flag.String("api", beds24.DefaultBaseURL, "address of the Beds24 API")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Fills an empty Beds24 test account with invented data for a demonstration.")
@@ -140,6 +145,13 @@ func run() error {
 	demodata.Story(os.Stdout, options.Plan)
 	fmt.Println()
 	fmt.Println("The test account is ready.")
+	if *keep {
+		// For a day of demonstrations: run again between two of them to put
+		// the bookings back, without a new invite code each time.
+		fmt.Printf("The program's access to the account is kept in %s, as asked. Remove it when the day is over:\n", tokenFile)
+		fmt.Println("  go run ./cmd/beds24-demo-data -forget")
+		return nil
+	}
 	return removeAccess(ctx, options, report.RefreshToken)
 }
 

@@ -313,7 +313,10 @@ server the questions of a demonstration.
 
 Run again later, the program puts its own bookings back as planned: dates
 that were moved and notes that were added while trying the connector out.
-That makes a demonstration, and the test below, repeatable.
+That makes a demonstration, and the test below, repeatable. A later run
+needs access to the account again: either a new invite code, or
+`-keep-access` on the first run, which keeps the program's access in
+`data/demo-data.token` (a folder git ignores) until `-forget` removes it.
 
 ## Twenty prompts
 
