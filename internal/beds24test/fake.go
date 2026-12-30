@@ -22,6 +22,14 @@
 // Where the fake had to assume something the documentation does not say, a
 // comment says so, and the assumption is the stricter one.
 //
+// The connector itself only reads, and changes the dates or notes of a
+// booking that exists. Three more calls are answered only when AllowSetup is
+// switched on: creating a property and its room types, opening the calendar
+// for sale, and creating a booking. They exist for the program that fills an
+// empty test account with invented data (package demodata). Unlike the rest,
+// they follow the API description alone: none of them has been seen on the
+// live API.
+//
 // It plugs in as the transport of an http.Client, so no port is opened:
 //
 //	fake := beds24test.New(time.Now)
@@ -70,20 +78,21 @@ type Room struct {
 }
 
 type Booking struct {
-	ID        int64 // assigned by AddBooking when 0
-	RoomID    int64
-	Status    string // "confirmed" when empty
-	Arrival   string // YYYY-MM-DD
-	Departure string
-	FirstName string
-	LastName  string
-	Adults    int
-	Children  int
-	Price     float64
-	Notes     string
-	Comments  string
-	Channel   string
-	APISource string
+	ID          int64 // assigned by AddBooking when 0
+	RoomID      int64
+	Status      string // "confirmed" when empty
+	Arrival     string // YYYY-MM-DD
+	Departure   string
+	FirstName   string
+	LastName    string
+	Adults      int
+	Children    int
+	Price       float64
+	ArrivalTime string
+	Notes       string
+	Comments    string
+	Channel     string
+	APISource   string
 }
 
 // Fake is an in-memory Beds24. Create one with New. It is safe for use from
@@ -96,6 +105,11 @@ type Fake struct {
 	// answers the request with it; returning nil lets the fake carry on. Use
 	// it to simulate outages and rate limiting.
 	Intercept func(*http.Request) *http.Response
+	// AllowSetup switches on the three calls that only the demo-data program
+	// makes: creating properties and room types, opening the calendar, and
+	// creating bookings. It is off by default so that the connector's own
+	// tests notice at once if the connector ever asked for one of them.
+	AllowSetup bool
 
 	now func() time.Time
 
@@ -117,6 +131,12 @@ type account struct {
 	// closed holds the nights a room is not open for sale although it may
 	// have no booking: room id -> set of dates.
 	closed map[int64]map[string]bool
+	// A brand-new Beds24 account sells nothing until its calendar is set up:
+	// every night of every room is closed. unopened says that this account
+	// is in that state, and opened holds the nights that have since been
+	// opened through the calendar: room id -> date -> units for sale.
+	unopened bool
+	opened   map[int64]map[string]int
 }
 
 type credential struct {
@@ -149,11 +169,53 @@ func New(now func() time.Time) *Fake {
 // HTTPClient returns a client whose every request is answered by the fake.
 func (f *Fake) HTTPClient() *http.Client { return &http.Client{Transport: f} }
 
-// AddAccount creates a Beds24 account with the given properties.
+// AddAccount creates a Beds24 account with the given properties. Its rooms
+// are open for sale on every night, like an account that has been in use.
 func (f *Fake) AddAccount(owner int64, properties ...Property) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.accounts[owner] = &account{properties: properties, bookings: make(map[int64]*Booking), closed: make(map[int64]map[string]bool)}
+}
+
+// AddNewAccount creates a Beds24 account as it is on the day somebody signs
+// up: with the given properties, and with every night of every room closed
+// for sale until the calendar opens it. This was seen on the live API on 28
+// December 2026.
+func (f *Fake) AddNewAccount(owner int64, properties ...Property) {
+	f.AddAccount(owner, properties...)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.accounts[owner].unopened = true
+	f.accounts[owner].opened = make(map[int64]map[string]int)
+}
+
+// Properties returns an account's properties as they are now.
+func (f *Fake) Properties(owner int64) []Property {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Property, 0, len(f.accounts[owner].properties))
+	for _, p := range f.accounts[owner].properties {
+		p.Rooms = slices.Clone(p.Rooms)
+		out = append(out, p)
+	}
+	return out
+}
+
+// Bookings returns every booking of an account, ordered by arrival.
+func (f *Fake) Bookings(owner int64) []Booking {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Booking, 0, len(f.accounts[owner].bookings))
+	for _, b := range f.accounts[owner].bookings {
+		out = append(out, *b)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Arrival != out[j].Arrival {
+			return out[i].Arrival < out[j].Arrival
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }
 
 // CloseForSale marks nights (both ends included) on which a room cannot be
@@ -288,6 +350,15 @@ func (f *Fake) RoundTrip(req *http.Request) (*http.Response, error) {
 		return f.withAccount(req, "read:inventory", f.availability), nil
 	case "GET /inventory/rooms/unitBookings":
 		return f.withAccount(req, "read:inventory", f.unitBookings), nil
+	}
+	// The calls of the demo-data program, when allowed.
+	if f.AllowSetup {
+		switch req.Method + " " + path {
+		case "POST /properties":
+			return f.withAccount(req, "write:properties", f.postProperties), nil
+		case "POST /inventory/rooms/calendar":
+			return f.withAccount(req, "write:inventory", f.postCalendar), nil
+		}
 	}
 	return f.respond(req, http.StatusNotFound, errorBody(404, "Not found")), nil
 }
@@ -474,7 +545,7 @@ func (f *Fake) listBookings(req *http.Request, acct *account, cred credential) *
 		item := map[string]any{
 			"id": b.ID, "propertyId": propertyID, "roomId": b.RoomID, "unitId": 1,
 			"status": b.Status, "arrival": b.Arrival, "departure": b.Departure,
-			"numAdult": b.Adults, "numChild": b.Children,
+			"numAdult": b.Adults, "numChild": b.Children, "arrivalTime": b.ArrivalTime,
 			"notes": b.Notes, "comments": b.Comments,
 			"channel": b.Channel, "apiSource": b.APISource,
 			"bookingTime": "2026-12-01T09:00:00Z", "modifiedTime": "2026-12-01T09:00:00Z",
@@ -498,7 +569,7 @@ func (f *Fake) listBookings(req *http.Request, acct *account, cred credential) *
 func (f *Fake) availability(req *http.Request, acct *account, _ credential) *http.Response {
 	return f.perNight(req, acct, "availability", func(r Room, night string) any {
 		// Available means: open for sale, and at least one unit unbooked.
-		return !acct.closed[r.ID][night] && acct.booked(r.ID, night) < units(r)
+		return acct.forSale(r, night) > acct.booked(r.ID, night)
 	})
 }
 
@@ -606,8 +677,183 @@ func (f *Fake) postBooking(acct *account, item map[string]any) map[string]any {
 	}
 
 	// Without an id the real API creates a booking. The connector never
-	// asks for that, so the stand-in treats it as a mistake to be noticed.
-	return fail("id", "the stand-in does not create bookings; the connector must not ask it to")
+	// asks for that, so the stand-in treats it as a mistake to be noticed,
+	// unless a test of the demo-data program has allowed it.
+	if !f.AllowSetup {
+		return fail("id", "the stand-in does not create bookings; the connector must not ask it to")
+	}
+	number := func(name string) int {
+		value, _ := item[name].(float64)
+		return int(value)
+	}
+	roomID, _ := item["roomId"].(float64)
+	if room, _ := acct.room(int64(roomID)); room.ID == 0 {
+		return fail("roomId", "room not found")
+	}
+	arrival, _ := text("arrival")
+	departure, _ := text("departure")
+	if _, err := time.Parse("2006-01-02", arrival); err != nil {
+		return fail("arrival", "must be a date")
+	}
+	if _, err := time.Parse("2006-01-02", departure); err != nil || departure <= arrival {
+		return fail("departure", "must be a date after arrival")
+	}
+	created := &Booking{RoomID: int64(roomID), Arrival: arrival, Departure: departure, Adults: number("numAdult"), Children: number("numChild")}
+	created.Status, _ = text("status")
+	if created.Status == "" {
+		created.Status = "confirmed"
+	}
+	created.FirstName, _ = text("firstName")
+	created.LastName, _ = text("lastName")
+	created.ArrivalTime, _ = text("arrivalTime")
+	created.Comments, _ = text("comments")
+	created.Notes, _ = text("notes")
+	created.Price, _ = item["price"].(float64)
+	f.nextID++
+	created.ID = f.nextID
+	acct.bookings[created.ID] = created
+	f.writes++
+	return map[string]any{"success": true, "new": map[string]any{"id": created.ID}}
+}
+
+// postProperties answers POST /properties: an item without an id creates a
+// property, an item with one changes it. "roomTypes" inside an item works
+// the same way for the property's room types. The connector never sends
+// this; see AllowSetup.
+func (f *Fake) postProperties(req *http.Request, acct *account, _ credential) *http.Response {
+	var items []map[string]any
+	if err := json.NewDecoder(req.Body).Decode(&items); err != nil {
+		return f.respond(req, http.StatusBadRequest, errorBody(400, "Body must be a JSON array"))
+	}
+	fail := func(field, message string) map[string]any {
+		return map[string]any{"success": false, "errors": []map[string]any{{"action": "error", "field": field, "message": message}}}
+	}
+	results := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		var property *Property
+		result := map[string]any{"success": true}
+		if rawID, ok := item["id"].(float64); ok {
+			for i := range acct.properties {
+				if acct.properties[i].ID == int64(rawID) {
+					property = &acct.properties[i]
+				}
+			}
+			if property == nil {
+				results = append(results, fail("id", "property not found"))
+				continue
+			}
+			result["modified"] = map[string]any{"id": property.ID}
+		} else {
+			name, _ := item["name"].(string)
+			if strings.TrimSpace(name) == "" {
+				results = append(results, fail("name", "a new property needs a name"))
+				continue
+			}
+			f.nextID++
+			acct.properties = append(acct.properties, Property{ID: f.nextID})
+			property = &acct.properties[len(acct.properties)-1]
+			result["new"] = map[string]any{"id": property.ID}
+		}
+		set := func(name string, target *string) {
+			if value, ok := item[name].(string); ok {
+				*target = value
+			}
+		}
+		set("name", &property.Name)
+		set("propertyType", &property.Type)
+		set("city", &property.City)
+		set("country", &property.Country)
+		set("currency", &property.Currency)
+
+		rooms, _ := item["roomTypes"].([]any)
+		for _, entry := range rooms {
+			fields, _ := entry.(map[string]any)
+			var room *Room
+			if rawID, ok := fields["id"].(float64); ok {
+				for i := range property.Rooms {
+					if property.Rooms[i].ID == int64(rawID) {
+						room = &property.Rooms[i]
+					}
+				}
+				if room == nil {
+					result = fail("roomTypes", "room not found")
+					break
+				}
+			} else {
+				f.nextID++
+				property.Rooms = append(property.Rooms, Room{ID: f.nextID, Units: 1})
+				room = &property.Rooms[len(property.Rooms)-1]
+			}
+			if value, ok := fields["name"].(string); ok {
+				room.Name = value
+			}
+			if value, ok := fields["roomType"].(string); ok {
+				room.Type = value
+			}
+			if value, ok := fields["qty"].(float64); ok {
+				room.Units = int(value)
+			}
+			if value, ok := fields["maxPeople"].(float64); ok {
+				room.MaxGuests = int(value)
+			}
+		}
+		f.writes++
+		results = append(results, result)
+	}
+	return f.respond(req, http.StatusCreated, results)
+}
+
+// postCalendar answers POST /inventory/rooms/calendar: for each room, a
+// list of periods (both ends included) with the number of units to offer for
+// sale on each of their nights. The connector never sends this; see
+// AllowSetup.
+//
+// Assumption: "numAvail" is taken as the number of units offered, before
+// bookings are counted. The API description does not say whether Beds24
+// counts bookings into the number or not. The demo-data program opens the
+// calendar before it creates any booking, so that both readings come to the
+// same thing.
+func (f *Fake) postCalendar(req *http.Request, acct *account, _ credential) *http.Response {
+	var items []struct {
+		RoomID   int64 `json:"roomId"`
+		Calendar []struct {
+			From     string `json:"from"`
+			To       string `json:"to"`
+			NumAvail *int   `json:"numAvail"`
+		} `json:"calendar"`
+	}
+	if err := json.NewDecoder(req.Body).Decode(&items); err != nil {
+		return f.respond(req, http.StatusBadRequest, errorBody(400, "Body must be a JSON array"))
+	}
+	results := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		if room, _ := acct.room(item.RoomID); room.ID == 0 {
+			results = append(results, map[string]any{"success": false, "errors": []map[string]any{{"action": "error", "field": "roomId", "message": "room not found"}}})
+			continue
+		}
+		for _, period := range item.Calendar {
+			from, err1 := time.Parse("2006-01-02", period.From)
+			to, err2 := time.Parse("2006-01-02", period.To)
+			if err1 != nil || err2 != nil || to.Before(from) || period.NumAvail == nil {
+				continue
+			}
+			for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+				night := day.Format("2006-01-02")
+				if acct.opened != nil {
+					if acct.opened[item.RoomID] == nil {
+						acct.opened[item.RoomID] = map[string]int{}
+					}
+					acct.opened[item.RoomID][night] = *period.NumAvail
+				}
+				if *period.NumAvail > 0 {
+					delete(acct.closed[item.RoomID], night)
+				}
+			}
+		}
+		f.writes++
+		results = append(results, map[string]any{"success": true, "modified": map[string]any{"roomId": item.RoomID}})
+	}
+	return f.respond(req, http.StatusCreated, results)
 }
 
 // --- helpers ----------------------------------------------------------------
@@ -622,6 +868,19 @@ func (a *account) room(id int64) (Room, int64) {
 		}
 	}
 	return Room{}, 0
+}
+
+// forSale returns how many units of a room are offered on one night: none
+// when the night is closed, or when the account is new and the calendar has
+// not opened it; otherwise every unit, or the number the calendar was given.
+func (a *account) forSale(r Room, night string) int {
+	if a.closed[r.ID][night] {
+		return 0
+	}
+	if a.unopened {
+		return a.opened[r.ID][night]
+	}
+	return units(r)
 }
 
 // booked counts the bookings that occupy a room on one night. The night of

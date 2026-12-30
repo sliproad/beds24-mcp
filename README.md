@@ -61,8 +61,11 @@ Use a new invite code for each app you connect.
 | `preview_booking_note` | Shows a staff note as it would be added and returns a confirmation token | no |
 | `add_booking_note` | Adds that note, given the token | **yes** |
 
-The connector cannot create, cancel or delete a booking. The Beds24 client in
-this repository has no code for it.
+The connector cannot create, cancel or delete a booking: the server contains
+no code that asks Beds24 for it. A separate program in this repository does
+create invented bookings, in a test account, for demonstrations; see
+[Invented data for a test account](#invented-data-for-a-test-account). It is
+not part of the server.
 
 ## How a change is confirmed
 
@@ -263,6 +266,49 @@ or ChatGPT is `internal/app/testdata/view-host.html`, a page that plays the
 app's part. Add `VIEW_SHOTS=some/folder` to keep a picture of every state;
 `docs/view.png` is one of them.
 
+## Invented data for a test account
+
+A new Beds24 account is empty and offers nothing for sale, so the connector
+has nothing to show. One program fills such an account with the bookings of
+a small guest house, every one of them invented:
+
+```sh
+go run ./cmd/beds24-demo-data
+```
+
+It asks for an invite code from the test account. Create that code with
+read and write ticked for `bookings`, `bookings-personal`,
+`bookings-financial`, `inventory` and `properties`. The program then
+
+1. names the account's property Villa Jadran and gives it three room types
+   (where the account already holds a booking of somebody's, it leaves that
+   property as it is and makes its own beside it);
+2. opens the calendar for sale for 60 nights, with a price per room type;
+3. creates ten bookings around today: guests already in the house, two who
+   arrive today, two who arrive tomorrow, and one stay that can be extended
+   by exactly one night;
+4. reads everything back the way the connector's tools will, and says
+   whether the account is ready;
+5. removes its own access to the account.
+
+`-dry-run` prints the plan with its dates and contacts nobody.
+
+It is careful in three ways. It refuses an account with several properties,
+or with more than a handful of bookings it did not make: invented guests do
+not belong in an account that is in use. It adds only what is missing, so it
+can be run again after a failure, and without a second invite code. And a
+whole run is about eleven requests.
+
+This program is the only code in the repository that creates anything in
+Beds24. The server is built without it, which
+`TestServerIsBuiltWithoutTheCodeThatCreatesBookings` checks, and it is not in
+the container image. Its three calls that write follow Beds24's API
+description and had not been run against the live API when this was written
+(30 December 2026). Against the stand-in,
+`TestDemoDataAnswersTheDemoQuestions` runs the program on an account as
+Beds24 hands it out, connects to it through the real sign-in, and asks the
+server the questions of a demonstration.
+
 ## Deploy to Fly.io
 
 The repository contains a `Dockerfile` and a `fly.toml` for one small machine
@@ -299,6 +345,7 @@ All settings are environment variables. `.env.example` explains each one.
 | Folder | What is in it |
 | --- | --- |
 | `cmd/beds24-mcp` | The program: read settings, serve HTTP, stop cleanly |
+| `cmd/beds24-demo-data` | A second program: invented data for a test account |
 | `internal/app` | Puts the parts together; the end-to-end tests live here |
 | `internal/signin` | The OAuth sign-in: connect page, tokens, app registration |
 | `internal/tools` | The ten tools and what they tell the assistant, and the view |
@@ -309,6 +356,7 @@ All settings are environment variables. `.env.example` explains each one.
 | `internal/secret` | Encryption, signatures, random tokens |
 | `internal/httpserver` | Routes, security headers, health check |
 | `internal/beds24test` | The in-memory Beds24 used by the tests |
+| `internal/demodata` | The invented data, and how it gets into a test account |
 | `plugin` | The Claude plugin: the connector's address and two skills |
 | `docs` | What the Beds24 API answers, call by call |
 | `scripts` | A read-only script that prints the shape of each answer |

@@ -1,0 +1,153 @@
+// Package demodata fills an empty Beds24 test account with invented data,
+// so that the connector has something to show: one property, three room
+// types, a calendar that is open for sale, and ten bookings laid out around
+// today.
+//
+// It is the one place in this repository that creates things in Beds24. The
+// server does not use this package, and the server's own Beds24 client
+// (package beds24) still has no code that creates a property or a booking: a
+// test in package app checks that the server is built without this package.
+// The program that uses it is cmd/beds24-demo-data, which a person runs once
+// against a test account.
+//
+// Every guest, comment and price here is made up.
+package demodata
+
+import (
+	"time"
+)
+
+// Plan is the invented data, laid out around one day.
+type Plan struct {
+	// Day is "today" for the data: some guests are already in the house on
+	// that day, two arrive on it, and the rest follow.
+	Day time.Time
+	// OpenNights is how many nights, starting with Day, the calendar is
+	// opened for sale.
+	OpenNights int
+	Property   Property
+	Rooms      []Room
+	Stays      []Stay
+}
+
+// Property is the place the bookings are for.
+type Property struct {
+	Name     string
+	Type     string // one of Beds24's property types
+	City     string
+	Country  string // two letters
+	Currency string
+}
+
+// Room is one room type of the property.
+type Room struct {
+	Name      string
+	Type      string // one of Beds24's room types
+	Units     int    // how many identical rooms of this type there are
+	MaxPeople int
+	Price     float64 // per night
+}
+
+// Stay is one booking. From and Nights place it relative to the plan's day,
+// so that the same story can be told on whichever day the data is made.
+type Stay struct {
+	Room   string // the name of the room type
+	From   int    // arrival, in days from the plan's day; negative means already in the house
+	Nights int
+	// Status is confirmed unless set. "request" is a booking the property
+	// has not accepted yet.
+	Status      string
+	FirstName   string
+	LastName    string
+	Adults      int
+	Children    int
+	ArrivalTime string // as a guest would write it
+	Comments    string // what the guest wrote when booking
+	Price       float64
+}
+
+// dateLayout is how Beds24 writes dates.
+const dateLayout = "2006-01-02"
+
+// Arrival returns the stay's arrival date for a plan made on day.
+func (s Stay) Arrival(day time.Time) string {
+	return day.AddDate(0, 0, s.From).Format(dateLayout)
+}
+
+// Departure returns the day the guest leaves.
+func (s Stay) Departure(day time.Time) string {
+	return day.AddDate(0, 0, s.From+s.Nights).Format(dateLayout)
+}
+
+// Guest returns the guest's name.
+func (s Stay) Guest() string { return s.FirstName + " " + s.LastName }
+
+// NewPlan returns the data for a demonstration given on day.
+//
+// The stays are chosen so that the questions a front desk asks have answers
+// worth showing:
+//
+//   - Today two guests arrive and one leaves, all in the double rooms.
+//   - Tomorrow two guests arrive and two leave, and both rooms turn over the
+//     same day. One arrival lands late; the other is still on request and
+//     asks for a cot.
+//   - After Ana Horvat's stay the sea view apartment is free for exactly one
+//     night before Marko Babić arrives. So "extend the Horvat stay by one
+//     night" can be done, and "by two nights" cannot, for a reason the
+//     connector can name.
+func NewPlan(day time.Time) Plan {
+	const seaView, studio, double = "Sea view apartment", "Garden studio", "Double room"
+	return Plan{
+		Day:        time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC),
+		OpenNights: 60,
+		Property:   Property{Name: "Villa Jadran", Type: "guesthouse", City: "Split", Country: "HR", Currency: "EUR"},
+		Rooms: []Room{
+			{Name: seaView, Type: "apartment", Units: 1, MaxPeople: 4, Price: 120},
+			{Name: studio, Type: "studio", Units: 1, MaxPeople: 2, Price: 75},
+			{Name: double, Type: "double", Units: 2, MaxPeople: 2, Price: 90},
+		},
+		Stays: []Stay{
+			// The sea view apartment: one guest in the house, the next
+			// tomorrow, then one free night, then the third.
+			{Room: seaView, From: -3, Nights: 4, FirstName: "Mia", LastName: "Vuković", Adults: 2, Price: 480},
+			{Room: seaView, From: 1, Nights: 4, FirstName: "Ana", LastName: "Horvat", Adults: 2, ArrivalTime: "22:00",
+				Comments: "We land late, around 22:00. Is a late check-in possible?", Price: 480},
+			{Room: seaView, From: 6, Nights: 3, FirstName: "Marko", LastName: "Babić", Adults: 2, Price: 360},
+
+			// The garden studio: it turns over tomorrow as well.
+			{Room: studio, From: -2, Nights: 3, FirstName: "Lena", LastName: "Novak", Adults: 1, Price: 225},
+			{Room: studio, From: 1, Nights: 3, Status: "request", FirstName: "Tea", LastName: "Kovač", Adults: 2, Children: 1,
+				Comments: "Could we have a cot for the baby?", Price: 225},
+			{Room: studio, From: 8, Nights: 4, FirstName: "Sara", LastName: "Kolar", Adults: 1, Price: 300},
+
+			// The two double rooms: one guest leaves today and two arrive.
+			{Room: double, From: -3, Nights: 3, FirstName: "Davor", LastName: "Jurić", Adults: 2, Price: 270},
+			{Room: double, From: 0, Nights: 3, FirstName: "Ivan", LastName: "Marić", Adults: 2, ArrivalTime: "15:00", Price: 270},
+			{Room: double, From: 0, Nights: 2, FirstName: "Petra", LastName: "Kralj", Adults: 1,
+				Comments: "Vegetarian breakfast, please.", Price: 180},
+			{Room: double, From: 4, Nights: 3, FirstName: "Nikola", LastName: "Perić", Adults: 2, Price: 270},
+		},
+	}
+}
+
+// room returns the plan's room type with the given name.
+func (p Plan) room(name string) Room {
+	for _, room := range p.Rooms {
+		if room.Name == name {
+			return room
+		}
+	}
+	return Room{}
+}
+
+// free reports whether the plan leaves a unit of a room type unbooked on the
+// night that starts offset days from the plan's day.
+func (p Plan) free(roomName string, offset int) bool {
+	booked := 0
+	for _, stay := range p.Stays {
+		if stay.Room == roomName && stay.From <= offset && offset < stay.From+stay.Nights {
+			booked++
+		}
+	}
+	return booked < p.room(roomName).Units
+}

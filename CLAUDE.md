@@ -34,8 +34,12 @@ What exists for the allowed cases, and what a run costs:
 | --- | --- | --- |
 | `scripts/beds24-explore.sh` | 7, read-only | Once for a new account |
 | `go test ./internal/beds24 ./internal/app -run TestLiveReadOnly` | 24, read-only | Once after a change to the Beds24 client |
+| `go run ./cmd/beds24-demo-data` | About 11, of which 3 or 4 write | Once for a new, empty test account, by its owner |
 
-Neither is part of the normal test run; both are skipped unless a refresh
-token is given.
+The first two are not part of the normal test run; both are skipped unless a
+refresh token is given. The third creates a property's room types and ten
+invented bookings. It is the account's owner who runs it, with an invite
+code they made for it, and it refuses an account that is in use. An
+assistant does not run it on its own.
 
 The same rule applies to the API of any other vendor.

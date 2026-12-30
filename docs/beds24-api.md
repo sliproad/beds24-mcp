@@ -1,7 +1,9 @@
 # The Beds24 API calls this connector makes
 
 This is a record of what the Beds24 API V2 actually answers, written while
-building the connector. It covers only the calls the connector makes.
+building the connector. It covers the calls the connector makes and, in a
+section of their own at the end, the three calls that only the demo-data
+program makes.
 
 Each statement is marked with where it comes from:
 
@@ -249,6 +251,67 @@ and a list of `errors` (`field`, `message`). Beds24 does not check
 availability and does not recalculate the price when a booking is changed
 this way (Described).
 
+## Calls that only the demo-data program makes (Described, not run)
+
+`cmd/beds24-demo-data` fills an empty test account with invented data. The
+connector never makes these calls. Everything in this section comes from the
+API description; none of it has been seen on the live API. The program reads
+every answer tolerantly for that reason, checks its work by reading it back,
+and passes on Beds24's own words when it is refused.
+
+All three take a list and answer `201` with one result per item, in the same
+shape as a change to a booking:
+
+```json
+[ { "success": true, "new": { "id": 70000001 } } ]
+```
+
+An item can fail on its own, with `"success": false` and a list of `errors`.
+
+**`POST /properties`** (Beds24 marks it Beta). An item without an `id`
+creates a property; with one it changes that property. `roomTypes` inside an
+item works the same way for room types.
+
+```json
+[ { "id": 11, "name": "Villa Jadran",
+    "roomTypes": [ { "id": 111, "name": "Sea view apartment", "qty": 1, "maxPeople": 4 },
+                   { "name": "Double room", "roomType": "double", "qty": 2, "maxPeople": 2 } ] } ]
+```
+
+Not known: whether room types can be given in the same request that creates
+the property. The program creates the property first and adds them in a
+second request.
+
+**`POST /inventory/rooms/calendar`** sets per-night values for date ranges,
+both ends included.
+
+```json
+[ { "roomId": 111,
+    "calendar": [ { "from": "2027-01-09", "to": "2027-03-09", "numAvail": 1, "minStay": 1, "price1": 120 } ] } ]
+```
+
+Not known: whether `numAvail` is the number of units on offer before or after
+bookings are counted (the description only says it "may be negative in some
+circumstances, such as if a room is overbooked"), and whether a night also
+needs a price before `GET /inventory/rooms/availability` reports it as
+available. The program opens the calendar before it creates any booking and
+sets a price as well, so that either reading gives the same result.
+
+**`POST /bookings` without an `id`** creates a booking. `roomId`, `arrival`
+and `departure` are required.
+
+```json
+[ { "roomId": 111, "status": "confirmed", "arrival": "2027-01-10", "departure": "2027-01-14",
+    "numAdult": 2, "numChild": 0, "firstName": "Ana", "lastName": "Horvat",
+    "arrivalTime": "22:00", "comments": "We land late.", "price": 480 } ]
+```
+
+Not known: whether an arrival date in the past is accepted (the program
+sends the guests who are already in the house in a request of their own, so
+that a refusal there does not take the other bookings with it), and whether
+names and prices need the write permission for `bookings-personal` and
+`bookings-financial`. The invite code for the program should have both.
+
 ## Refusals
 
 | Answer | When | What the connector does |
@@ -262,6 +325,7 @@ this way (Described).
 
 ## Not yet verified against the live API
 
+- The three calls of the demo-data program, described in their own section.
 - The successful exchange of a real invite code, and whether a code works
   more than once.
 - `POST /bookings` and `DELETE /authentication/token`.
