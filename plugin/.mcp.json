@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "beds24": {
+      "type": "http",
+      "url": "https://sliproad-beds24-mcp.fly.dev/mcp"
+    }
+  }
+}

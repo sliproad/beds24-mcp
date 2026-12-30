@@ -22,7 +22,7 @@ people in with OAuth.
 - [ ] Connected from Claude and from ChatGPT
 - [x] A view inside the conversation (an MCP App), run in a real browser
       against a stand-in for the app
-- [ ] A plugin with skills
+- [x] A plugin with two skills
 - [ ] Listed in the MCP registry
 
 ## Connect in four steps
@@ -133,6 +133,34 @@ the conversation as before.
 
 The page is `internal/tools/view.html`; `internal/tools/view.go` explains how
 it reaches an app.
+
+## The plugin
+
+The folder `plugin` is a plugin for Claude. It names this connector, so
+installing it adds the connector too, and it adds two skills: instructions
+that Claude follows when a request matches them.
+
+| Skill | Say something like | What Claude then does |
+| --- | --- | --- |
+| `morning-arrivals-check` | "Run the morning arrivals check." | Lists today's arrivals and departures, reads each arriving booking, and points out same-day turnovers, late arrivals and guests' requests. Reads only. |
+| `extend-a-stay` | "Extend the Horvat stay by one night." | Finds the booking, previews the new dates with an availability check, shows what will change and what will not (the price), and makes the change only after a yes. |
+
+The plugin names the demo's public address, so it works once the "Deployed"
+box above is ticked.
+
+In Claude Code:
+
+```sh
+/plugin install beds24-demo --marketplace sliproad/beds24-mcp
+```
+
+In the Claude apps, add a plugin marketplace with the address
+`sliproad/beds24-mcp`, or zip the `plugin` folder and upload it. The
+connector then appears among the plugin's connectors; press Connect there
+and paste a Beds24 invite code, as in the four steps above.
+
+`internal/app/plugin_test.go` fails when a skill names a tool the server does
+not have, or when the plugin's address and `fly.toml` disagree.
 
 ## How sign-in works
 
@@ -281,6 +309,7 @@ All settings are environment variables. `.env.example` explains each one.
 | `internal/secret` | Encryption, signatures, random tokens |
 | `internal/httpserver` | Routes, security headers, health check |
 | `internal/beds24test` | The in-memory Beds24 used by the tests |
+| `plugin` | The Claude plugin: the connector's address and two skills |
 | `docs` | What the Beds24 API answers, call by call |
 | `scripts` | A read-only script that prints the shape of each answer |
 

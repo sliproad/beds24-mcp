@@ -1,0 +1,18 @@
+{
+  "name": "sliproad-beds24",
+  "owner": {
+    "name": "Slip Road",
+    "email": "support@sliproad.dev",
+    "url": "https://sliproad.dev"
+  },
+  "metadata": {
+    "description": "The plugin that goes with Slip Road's demo connector for Beds24. Demo, not production. Unofficial: not affiliated with Beds24."
+  },
+  "plugins": [
+    {
+      "name": "beds24-demo",
+      "source": "./plugin",
+      "description": "Demo, not production. Unofficial: not affiliated with Beds24. Connects Claude to a Beds24 account and adds two front-desk skills: the morning arrivals check, and extending a stay with a preview before anything changes."
+    }
+  ]
+}

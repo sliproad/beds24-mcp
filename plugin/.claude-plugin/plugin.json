@@ -1,0 +1,17 @@
+{
+  "name": "beds24-demo",
+  "displayName": "Beds24 front desk (unofficial demo)",
+  "version": "0.1.0",
+  "description": "Demo, not production. Unofficial: not affiliated with Beds24. Connects Claude to a Beds24 account through Slip Road's demo connector and adds two front-desk skills: the morning arrivals check, and extending a stay with a preview before anything changes.",
+  "author": {
+    "name": "Slip Road",
+    "email": "support@sliproad.dev",
+    "url": "https://sliproad.dev"
+  },
+  "homepage": "https://github.com/sliproad/beds24-mcp",
+  "repository": "https://github.com/sliproad/beds24-mcp",
+  "license": "MIT",
+  "keywords": ["beds24", "property-management", "bookings", "front-desk", "demo"],
+  "privacyPolicyUrl": "https://sliproad.dev/privacy/",
+  "supportUrl": "https://github.com/sliproad/beds24-mcp/issues"
+}
