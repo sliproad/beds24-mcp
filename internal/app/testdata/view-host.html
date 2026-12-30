@@ -1,0 +1,163 @@
+<!doctype html>
+<!--
+  A stand-in for Claude or ChatGPT, for one purpose: to show the connector's
+  view in a frame and play the app's part of the MCP Apps conversation with
+  it. TestViewInABrowser serves this page and drives it; see view_browser_test.go.
+
+  What it does, as an app would:
+
+    1. loads the view in a frame;
+    2. answers the view's "ui/initialize" with a theme and a list of what the
+       app can do;
+    3. calls the tool named in the address (through /call, which reaches the
+       real connector) and hands the arguments and the result to the view;
+    4. passes on every "tools/call" the view makes, and resizes the frame
+       when the view reports its height.
+
+  The address chooses the situation:
+
+    tool, args   the tool call whose result the view draws (args is JSON)
+    theme        light or dark
+    caps         full (default): the view may call tools
+                 message: it may only send a chat message
+                 none: neither
+    styles=1     hand the view an app's own colours, written the way Claude
+                 writes them
+    spend=1      use the previewed confirmation up before the view gets it,
+                 as an assistant acting first would
+    expire=1     hand the view a preview that expired long ago
+    hold=1       never hand over the result (a conversation opened again later)
+    width        width of the frame in pixels
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Test host for the bookings view</title>
+<style>
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; padding: 24px; background: #ecebe6; font: 14px/1.4 system-ui, sans-serif; }
+  html[data-theme="dark"] body { background: #1b1a19; }
+  .frame { margin: 0 auto; border: 1px solid rgba(0, 0, 0, 0.14); border-radius: 12px; overflow: hidden; background: #fff; }
+  html[data-theme="dark"] .frame { border-color: rgba(255, 255, 255, 0.16); background: #231f20; }
+  iframe { display: block; width: 100%; height: 48px; border: 0; }
+</style>
+</head>
+<body>
+<div class="frame" id="frame"><iframe id="view" title="Bookings view" src="/view.html"></iframe></div>
+<script>
+"use strict";
+
+const query = new URLSearchParams(location.search);
+const tool = query.get("tool") || "show_bookings";
+const args = JSON.parse(query.get("args") || "{}");
+const theme = query.get("theme") === "dark" ? "dark" : "light";
+const caps = query.get("caps") || "full";
+
+document.documentElement.setAttribute("data-theme", theme);
+document.getElementById("frame").style.width = (Number(query.get("width")) || 720) + "px";
+
+const frame = document.getElementById("view");
+
+// Everything the view sent, for the test to read.
+window.hostLog = [];
+// Set once the result has been handed to the view.
+window.resultDelivered = false;
+
+const hostCapabilities = {};
+if (caps === "full") {
+  hostCapabilities.serverTools = {};
+  hostCapabilities.updateModelContext = { text: {} };
+  hostCapabilities.message = { text: {} };
+} else if (caps === "message") {
+  hostCapabilities.message = { text: {} };
+}
+
+const hostContext = { theme, displayMode: "inline", availableDisplayModes: ["inline"], locale: "en-GB", platform: "web" };
+if (query.get("styles") === "1") {
+  // Colours in the form apps send them: one value for light and one for dark.
+  hostContext.styles = {
+    variables: {
+      "--color-background-primary": "light-dark(#faf9f5, #262624)",
+      "--color-background-secondary": "light-dark(#f0eee6, #30302e)",
+      "--color-text-primary": "light-dark(#141413, #faf9f5)",
+      "--color-text-secondary": "light-dark(#5e5d59, #c2c0b6)",
+      "--color-border-primary": "light-dark(rgba(31, 30, 29, 0.4), rgba(222, 220, 209, 0.4))",
+      "--color-border-tertiary": "light-dark(rgba(31, 30, 29, 0.12), rgba(222, 220, 209, 0.12))",
+      "--color-text-danger": "light-dark(#b53333, #ee8884)",
+      "--font-sans": "Georgia, serif",
+      "--border-radius-sm": "6px",
+    },
+  };
+}
+
+function send(message) { frame.contentWindow.postMessage(Object.assign({ jsonrpc: "2.0" }, message), "*"); }
+
+// call reaches the real connector through the test's own server.
+async function call(name, callArguments) {
+  const response = await fetch("/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, arguments: callArguments }),
+  });
+  if (!response.ok) throw new Error("the test server answered " + response.status + ": " + await response.text());
+  return response.json();
+}
+
+async function deliver() {
+  send({ method: "ui/notifications/tool-input", params: { arguments: args } });
+  if (query.get("hold") === "1") return;
+
+  const result = await call(tool, args);
+  const data = result.structuredContent || {};
+  if (query.get("spend") === "1" && data.confirmation_token) {
+    // The assistant makes the change itself before the person looks.
+    if (typeof data.note === "string") {
+      await call("add_booking_note", { booking_id: data.booking.booking_id, note: data.note, confirmation_token: data.confirmation_token });
+    } else {
+      await call("update_booking_dates", { booking_id: data.booking.booking_id, new_arrival: data.new_arrival, new_departure: data.new_departure, confirmation_token: data.confirmation_token });
+    }
+  }
+  if (query.get("expire") === "1") data.expires_at = "2020-01-01T00:00:00Z";
+  send({ method: "ui/notifications/tool-result", params: result });
+  window.resultDelivered = true;
+}
+
+window.addEventListener("message", async (event) => {
+  if (event.source !== frame.contentWindow) return;
+  const message = event.data;
+  if (!message || message.jsonrpc !== "2.0") return;
+  window.hostLog.push({ method: message.method, params: message.params });
+
+  switch (message.method) {
+    case "ui/initialize":
+      send({ id: message.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "test-host", version: "1" }, hostCapabilities, hostContext } });
+      return;
+    case "ui/notifications/initialized":
+      deliver();
+      return;
+    case "ui/notifications/size-changed":
+      if (message.params && message.params.height > 0) frame.style.height = message.params.height + "px";
+      return;
+    case "tools/call":
+      if (caps !== "full") break;
+      try {
+        send({ id: message.id, result: await call(message.params.name, message.params.arguments) });
+      } catch (error) {
+        send({ id: message.id, error: { code: -32000, message: String(error.message || error) } });
+      }
+      return;
+    case "ui/update-model-context":
+      if (caps !== "full") break;
+      send({ id: message.id, result: {} });
+      return;
+    case "ui/message":
+      if (caps === "none") break;
+      send({ id: message.id, result: {} });
+      return;
+  }
+  if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+});
+</script>
+</body>
+</html>
