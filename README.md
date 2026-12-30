@@ -343,6 +343,20 @@ reports, character by character.
 Keep a copy of the encryption key somewhere safe. Without it the stored
 credentials cannot be read, and every account has to connect again.
 
+## The listing in the MCP registry
+
+`server.json` describes the server for the
+[official MCP registry](https://registry.modelcontextprotocol.io), which is
+where directories and apps find servers. It is not published yet.
+
+Publishing is done by the workflow "Publish to the MCP registry", and only
+when a person starts it from the Actions tab: a listing is a public
+statement and is made on purpose, once the server is live. The workflow
+first checks that the address in `server.json` answers and asks for a
+sign-in, then proves to the registry that it runs in this repository, which
+is what entitles it to a name starting with `io.github.sliproad/`. No key or
+password is stored for it.
+
 ## Settings
 
 All settings are environment variables. `.env.example` explains each one.

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.sliproad/beds24-mcp",
+  "title": "Beds24 (unofficial demo by Slip Road)",
+  "description": "Demo, not production. Unofficial: not affiliated with Beds24. Read bookings; change them with care.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/sliproad/beds24-mcp",
+  "repository": {
+    "url": "https://github.com/sliproad/beds24-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://sliproad-beds24-mcp.fly.dev/icon.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://sliproad-beds24-mcp.fly.dev/mcp"
+    }
+  ]
+}

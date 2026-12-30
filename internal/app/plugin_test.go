@@ -182,3 +182,66 @@ func TestPluginMatchesTheServer(t *testing.T) {
 		}
 	})
 }
+
+// TestRegistryListingMatchesTheServer does for server.json, the file that
+// lists the server in the MCP registry, what the test above does for the
+// plugin: its address must be the one the server is deployed at, and it must
+// carry the labels the demo spec asks for wherever the demo is listed.
+func TestRegistryListingMatchesTheServer(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "server.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listing struct {
+		Name        string `json:"name"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Version     string `json:"version"`
+		Repository  struct {
+			URL    string `json:"url"`
+			Source string `json:"source"`
+		} `json:"repository"`
+		Icons []struct {
+			Source string `json:"src"`
+		} `json:"icons"`
+		Remotes []struct {
+			Type string `json:"type"`
+			URL  string `json:"url"`
+		} `json:"remotes"`
+	}
+	if err := json.Unmarshal(raw, &listing); err != nil {
+		t.Fatalf("server.json is not valid JSON: %v", err)
+	}
+
+	// The name's first part says who may publish it: the GitHub
+	// organisation the repository belongs to.
+	wantEqual(t, "name", listing.Name, "io.github.sliproad/beds24-mcp")
+	wantEqual(t, "repository", listing.Repository.URL, "https://github.com/sliproad/beds24-mcp")
+	wantEqual(t, "repository source", listing.Repository.Source, "github")
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(listing.Version) {
+		t.Errorf("version %q is not three numbers with dots", listing.Version)
+	}
+
+	// The registry cuts nothing off: a description over 100 characters, or
+	// a title over 100, is refused.
+	if n := utf8.RuneCountInString(listing.Description); n > 100 {
+		t.Errorf("the description has %d characters, the registry allows 100", n)
+	}
+	wantContains(t, listing.Description, "Demo, not production.")
+	wantContains(t, listing.Description, "not affiliated with Beds24")
+	wantContains(t, strings.ToLower(listing.Title), "unofficial")
+
+	deploy, err := os.ReadFile(filepath.Join("..", "..", "fly.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := regexp.MustCompile(`(?m)^\s*PUBLIC_URL\s*=\s*"([^"]+)"`).FindSubmatch(deploy)
+	if public == nil {
+		t.Fatal("fly.toml sets no PUBLIC_URL")
+	}
+	wantEqual(t, "number of addresses", len(listing.Remotes), 1)
+	wantEqual(t, "transport", listing.Remotes[0].Type, "streamable-http")
+	wantEqual(t, "address", listing.Remotes[0].URL, string(public[1])+"/mcp")
+	wantEqual(t, "number of icons", len(listing.Icons), 1)
+	wantEqual(t, "icon", listing.Icons[0].Source, string(public[1])+"/icon.png")
+}
