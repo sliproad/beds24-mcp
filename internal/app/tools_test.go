@@ -32,6 +32,7 @@ func TestToolListMeetsTheDirectoryRules(t *testing.T) {
 		"list_arrivals_departures":     {readOnly: true},
 		"get_booking":                  {readOnly: true},
 		"search_bookings":              {readOnly: true},
+		"show_bookings":                {readOnly: true},
 		"preview_booking_dates_change": {readOnly: true},
 		"preview_booking_note":         {readOnly: true},
 		"update_booking_dates":         {destructive: true, openWorld: true},
@@ -220,6 +221,53 @@ func TestReadTools(t *testing.T) {
 		}
 	})
 
+	t.Run("show_bookings lists every stay with a night in the period", func(t *testing.T) {
+		// Its own server, so that the bookings other subtests add do not
+		// change what this one counts.
+		h := newHarness(t)
+		s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)
+
+		// A stay that began before "today" (the 9th) and runs into the
+		// period. Left to itself, Beds24 lists only guests who have not
+		// arrived yet and would leave this one out.
+		tea := h.fake.AddBooking(ownerA, beds24test.Booking{RoomID: 112, Arrival: "2027-01-08", Departure: "2027-01-10", FirstName: "Tea", LastName: "Kovač"})
+		// A cancelled stay in the middle of the period must not show up.
+		h.fake.AddBooking(ownerA, beds24test.Booking{RoomID: 112, Arrival: "2027-01-12", Departure: "2027-01-13", FirstName: "Nika", LastName: "Perić", Status: "cancelled"})
+
+		// Nights of the 9th to the 14th. Tea has the 9th, Lena the 10th and
+		// 11th, Ana the 10th to the 13th. Marko arrives on the 15th: outside.
+		// Lena and Ana arrive on the same day and are ordered by room name.
+		out := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-14"})
+		wantEqual(t, "nights", out["nights"], any(float64(6)))
+		wantEqual(t, "guests, in order of arrival", guestNames(out["bookings"]), "Tea Kovač; Lena Novak; Ana Horvat")
+		wantEqual(t, "returned", out["returned"], any(float64(3)))
+		wantEqual(t, "more_available", out["more_available"], any(false))
+		first := out["bookings"].([]any)[0].(map[string]any)
+		wantEqual(t, "id of the first booking", first["booking_id"], any(float64(tea)))
+		wantEqual(t, "its room", first["room"], any("Garden studio"))
+		wantEqual(t, "its property", first["property"], any("Villa Jadran"))
+
+		// The day a guest leaves is not a night of the stay: on the night of
+		// the 12th Lena, who leaves that morning, is gone and Ana is still in.
+		oneNight := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-01-12", "last_night": "2027-01-12"})
+		wantEqual(t, "guests on the night of the 12th", guestNames(oneNight["bookings"]), "Ana Horvat")
+
+		// A period nobody has booked is an empty list, not an error.
+		empty := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-03-01", "last_night": "2027-03-07"})
+		wantEqual(t, "bookings in an empty week", len(empty["bookings"].([]any)), 0)
+
+		// The id of a property in somebody else's account finds nothing.
+		elsewhere := h.mustCall(s, "show_bookings", map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-14", "property_id": 22})
+		wantEqual(t, "bookings at a property of another account", len(elsewhere["bookings"].([]any)), 0)
+
+		calls := len(h.fake.Calls())
+		refusal := h.mustRefuse(s, "show_bookings", map[string]any{"first_night": "2027-01-14", "last_night": "2027-01-09"})
+		wantContains(t, refusal, "is before first_night")
+		refusal = h.mustRefuse(s, "show_bookings", map[string]any{"first_night": "2027-01-01", "last_night": "2027-12-31"})
+		wantContains(t, refusal, "at most 92 nights")
+		wantEqual(t, "calls to Beds24 for invalid input", len(h.fake.Calls()), calls)
+	})
+
 	t.Run("list_arrivals_departures includes guests who are leaving today", func(t *testing.T) {
 		// Same trap as above: someone leaving today arrived in the past.
 		h.fake.AddBooking(ownerA, beds24test.Booking{RoomID: 111, Arrival: "2027-01-06", Departure: "2027-01-09", FirstName: "Mia", LastName: "Vuković"})
@@ -267,6 +315,11 @@ func TestSecondAccountCannotSeeTheFirst(t *testing.T) {
 	// Searching for A's guest finds nothing in B.
 	found := h.mustCall(b, "search_bookings", map[string]any{"guest_name": "Horvat"})
 	wantEqual(t, "A's guest found from B", found["returned"], any(float64(0)))
+
+	// The same days, seen from each account, hold only that account's guests.
+	days := map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-20"}
+	wantEqual(t, "guests A sees in the period", guestNames(h.mustCall(a, "show_bookings", days)["bookings"]), "Lena Novak; Ana Horvat; Marko Babić")
+	wantEqual(t, "guests B sees in the period", guestNames(h.mustCall(b, "show_bookings", days)["bookings"]), "Petra Kralj")
 
 	// A confirmation token previewed by A is worthless to B, even for B's
 	// own booking with the same dates.
@@ -358,6 +411,16 @@ func TestBeds24ProblemsAreExplained(t *testing.T) {
 		refusal := h.mustRefuse(s, "list_properties", nil)
 		wantContains(t, refusal, "Beds24 is having trouble right now (HTTP 502)")
 	})
+}
+
+// guestNames writes the guests of a list of bookings from a tool result on
+// one line, in the order they came, for example "Ana Horvat; Lena Novak".
+func guestNames(v any) string {
+	var names []string
+	for _, entry := range v.([]any) {
+		names = append(names, fmt.Sprint(entry.(map[string]any)["guest_name"]))
+	}
+	return strings.Join(names, "; ")
 }
 
 // describePeriods writes a list of periods from a tool result on one line,

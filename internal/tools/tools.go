@@ -148,6 +148,7 @@ func Register(server *mcp.Server, deps Deps) {
 	mcp.AddTool(server, listArrivalsDepartures.tool(), bind(t, listArrivalsDepartures, t.listArrivalsDepartures))
 	mcp.AddTool(server, getBooking.tool(), bind(t, getBooking, t.getBooking))
 	mcp.AddTool(server, searchBookings.tool(), bind(t, searchBookings, t.searchBookings))
+	mcp.AddTool(server, showBookings.tool(), bind(t, showBookings, t.showBookings))
 
 	// Write tools, each with its preview.
 	mcp.AddTool(server, previewBookingDatesChange.tool(), bind(t, previewBookingDatesChange, t.previewBookingDatesChange))

@@ -33,7 +33,7 @@ What exists for the allowed cases, and what a run costs:
 | Tool | Requests per run | Use it |
 | --- | --- | --- |
 | `scripts/beds24-explore.sh` | 7, read-only | Once for a new account |
-| `go test ./internal/beds24 ./internal/app -run TestLiveReadOnly` | 23, read-only | Once after a change to the Beds24 client |
+| `go test ./internal/beds24 ./internal/app -run TestLiveReadOnly` | 24, read-only | Once after a change to the Beds24 client |
 
 Neither is part of the normal test run; both are skipped unless a refresh
 token is given.

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -10,7 +11,7 @@ import (
 	"github.com/sliproad/beds24-mcp/internal/beds24"
 )
 
-// The five read tools. Each has a definition (what the model is told), an
+// The six read tools. Each has a definition (what the model is told), an
 // input type, an output type and a function. None of them changes anything.
 
 // Limits that keep one question from spending the account's whole request
@@ -500,4 +501,92 @@ func (t *toolset) searchBookings(ctx context.Context, session *accounts.Session,
 	}
 	found := names.summaries(bookings)
 	return searchBookingsOut{Bookings: found, Returned: len(found), MoreAvailable: more, Note: note}, nil
+}
+
+// --- show_bookings ------------------------------------------------------------
+
+// show_bookings answers the question a front desk asks most: who is here
+// during these days? search_bookings cannot say that in one step, because
+// it filters by the day a guest arrives or leaves, and a guest who arrived
+// last week and leaves next week does neither inside this week.
+var showBookings = definition{
+	Name:  "show_bookings",
+	Title: "Show bookings in a period",
+	Description: "Lists every booking that has at least one night between two dates, at most 92 nights: guests who arrive, stay or leave in that period. " +
+		"Use it for questions about a span of days, such as who is staying this week or what is booked for the weekend. " +
+		"Cancelled bookings and blocked periods are left out.",
+	Kind:  reads,
+	Scope: accounts.ScopeRead,
+}
+
+type showBookingsIn struct {
+	FirstNight string `json:"first_night" jsonschema:"first night of the period, written YYYY-MM-DD"`
+	LastNight  string `json:"last_night" jsonschema:"last night of the period, written YYYY-MM-DD. For one day, give the same date as first_night"`
+	PropertyID int64  `json:"property_id,omitempty" jsonschema:"only this property"`
+}
+
+type showBookingsOut struct {
+	FirstNight    string       `json:"first_night"`
+	LastNight     string       `json:"last_night"`
+	Nights        int          `json:"nights" jsonschema:"number of nights in the period"`
+	Bookings      []BookingOut `json:"bookings" jsonschema:"the bookings with a night in the period, earliest arrival first"`
+	Returned      int          `json:"returned"`
+	MoreAvailable bool         `json:"more_available" jsonschema:"true when more bookings match than were returned. Ask for a shorter period to see them"`
+}
+
+func (t *toolset) showBookings(ctx context.Context, session *accounts.Session, in showBookingsIn) (showBookingsOut, error) {
+	first, err := parseDate("first_night", in.FirstNight)
+	if err != nil {
+		return showBookingsOut{}, err
+	}
+	last, err := parseDate("last_night", in.LastNight)
+	if err != nil {
+		return showBookingsOut{}, err
+	}
+	if last.Before(first) {
+		return showBookingsOut{}, refuse("last_night (%s) is before first_night (%s).", in.LastNight, in.FirstNight)
+	}
+	period := nights(first, last.AddDate(0, 0, 1))
+	if len(period) > maxAvailabilityNights {
+		return showBookingsOut{}, refuse("That is %d nights. Ask for at most %d nights at a time.", len(period), maxAvailabilityNights)
+	}
+
+	// A stay has a night in the period when it starts on or before the last
+	// night and ends after the first one. The day a guest leaves is not a
+	// night of the stay, so "ends after the first night" is "departs on the
+	// following day or later". Beds24's date filters include both ends.
+	query := beds24.BookingQuery{
+		ArrivalTo:     last.Format(dateLayout),
+		DepartureFrom: first.AddDate(0, 0, 1).Format(dateLayout),
+		Statuses:      guestStatuses,
+	}
+	if in.PropertyID != 0 {
+		query.PropertyIDs = []int64{in.PropertyID}
+	}
+	bookings, more, err := session.Bookings(ctx, query, maxSearchLimit)
+	if err != nil {
+		return showBookingsOut{}, err
+	}
+	names, err := directoryFor(ctx, session)
+	if err != nil {
+		return showBookingsOut{}, err
+	}
+	found := names.summaries(bookings)
+	// The order Beds24 lists bookings in is not documented. A table needs a
+	// steady one: by arrival, then by room, then by id.
+	slices.SortStableFunc(found, func(a, b BookingOut) int {
+		return cmp.Or(
+			strings.Compare(a.Arrival, b.Arrival),
+			strings.Compare(a.Room, b.Room),
+			cmp.Compare(a.ID, b.ID),
+		)
+	})
+	return showBookingsOut{
+		FirstNight:    period[0],
+		LastNight:     period[len(period)-1],
+		Nights:        len(period),
+		Bookings:      found,
+		Returned:      len(found),
+		MoreAvailable: more,
+	}, nil
 }

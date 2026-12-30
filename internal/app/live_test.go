@@ -104,6 +104,12 @@ func TestLiveReadOnlyTools(t *testing.T) {
 		t.Logf("get_availability room %v: %v of 14 nights free; not free: %s", room["room_id"], room["free_nights"], describePeriods(room["unavailable_periods"]))
 	}
 
+	// --- show_bookings for the same two weeks
+	period := h.mustCall(s, "show_bookings", map[string]any{
+		"first_night": today.Format("2006-01-02"), "last_night": today.AddDate(0, 0, 13).Format("2006-01-02"),
+	})
+	t.Logf("show_bookings (next 14 nights): %v stays, more available: %v", period["returned"], period["more_available"])
+
 	if len(bookings) == 0 {
 		t.Log("no booking in the last 60 days, so get_booking and the two previews were not exercised")
 		return

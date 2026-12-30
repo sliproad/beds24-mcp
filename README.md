@@ -16,7 +16,7 @@ people in with OAuth.
 
 ## Status
 
-- [x] Server, sign-in and nine tools, with an automated test suite
+- [x] Server, sign-in and ten tools, with an automated test suite
 - [x] Read-only run of every reading tool against a real Beds24 trial account
 - [ ] Deployed
 - [ ] Connected from Claude and from ChatGPT
@@ -53,6 +53,7 @@ Use a new invite code for each app you connect.
 | `list_arrivals_departures` | Guests arriving and leaving on a date | no |
 | `get_booking` | One booking in detail | no |
 | `search_bookings` | Bookings by guest name, dates, property or status | no |
+| `show_bookings` | Every booking with a night in a period: who is here these days | no |
 | `preview_booking_dates_change` | Works out a change of dates and returns a confirmation token | no |
 | `update_booking_dates` | Makes that change, given the token | **yes** |
 | `preview_booking_note` | Shows a staff note as it would be added and returns a confirmation token | no |
@@ -168,7 +169,7 @@ BEDS24_REFRESH_TOKEN=... go test ./internal/beds24 ./internal/app -run TestLiveR
 The second of them cannot write even by mistake: it lets `GET` requests
 through to Beds24 and blocks everything else.
 
-Run them rarely. Together they make 23 requests to a real account, and a
+Run them rarely. Together they make 24 requests to a real account, and a
 vendor's API is not a test bench: see [CLAUDE.md](CLAUDE.md) for the rule
 this project follows.
 
@@ -210,7 +211,7 @@ All settings are environment variables. `.env.example` explains each one.
 | `cmd/beds24-mcp` | The program: read settings, serve HTTP, stop cleanly |
 | `internal/app` | Puts the parts together; the end-to-end tests live here |
 | `internal/signin` | The OAuth sign-in: connect page, tokens, app registration |
-| `internal/tools` | The nine tools and what they tell the assistant |
+| `internal/tools` | The ten tools and what they tell the assistant |
 | `internal/accounts` | One connected Beds24 account: its tokens and its calls |
 | `internal/beds24` | A small client for the Beds24 API V2 |
 | `internal/confirm` | The confirmation token for the two-step writes |
