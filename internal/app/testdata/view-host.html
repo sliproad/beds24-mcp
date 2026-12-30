@@ -18,9 +18,9 @@
 
     tool, args   the tool call whose result the view draws (args is JSON)
     theme        light or dark
-    caps         full (default): the view may call tools
-                 message: it may only send a chat message
-                 none: neither
+    caps         full (default): the app passes the view's tool calls on
+                 none: it answers them with "method not found"
+                 broken: it answers them with an error of its own
     styles=1     hand the view an app's own colours, written the way Claude
                  writes them
     spend=1      use the previewed confirmation up before the view gets it,
@@ -64,14 +64,10 @@ window.hostLog = [];
 // Set once the result has been handed to the view.
 window.resultDelivered = false;
 
+// What the app says it can do for a view. The view does not rely on it (the
+// real apps do not document what they report), so the stand-in reports the
+// least an app may: nothing.
 const hostCapabilities = {};
-if (caps === "full") {
-  hostCapabilities.serverTools = {};
-  hostCapabilities.updateModelContext = { text: {} };
-  hostCapabilities.message = { text: {} };
-} else if (caps === "message") {
-  hostCapabilities.message = { text: {} };
-}
 
 const hostContext = { theme, displayMode: "inline", availableDisplayModes: ["inline"], locale: "en-GB", platform: "web" };
 if (query.get("styles") === "1") {
@@ -140,7 +136,11 @@ window.addEventListener("message", async (event) => {
       if (message.params && message.params.height > 0) frame.style.height = message.params.height + "px";
       return;
     case "tools/call":
-      if (caps !== "full") break;
+      if (caps === "none") break;
+      if (caps === "broken") {
+        send({ id: message.id, error: { code: -32000, message: "Upstream request failed" } });
+        return;
+      }
       try {
         send({ id: message.id, result: await call(message.params.name, message.params.arguments) });
       } catch (error) {
@@ -149,10 +149,6 @@ window.addEventListener("message", async (event) => {
       return;
     case "ui/update-model-context":
       if (caps !== "full") break;
-      send({ id: message.id, result: {} });
-      return;
-    case "ui/message":
-      if (caps === "none") break;
       send({ id: message.id, result: {} });
       return;
   }

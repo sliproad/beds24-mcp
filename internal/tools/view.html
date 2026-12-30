@@ -331,8 +331,11 @@ const bridge = (() => {
     if (!entry) return;
     waiting.delete(message.id);
     clearTimeout(entry.timer);
-    if (message.error) entry.reject(new Error(message.error.message || "The app refused the request."));
-    else entry.resolve(message.result || {});
+    if (message.error) {
+      entry.reject(Object.assign(new Error(typeof message.error.message === "string" ? message.error.message : ""), { code: message.error.code }));
+    } else {
+      entry.resolve(message.result || {});
+    }
   });
 
   return {
@@ -351,11 +354,6 @@ const bridge = (() => {
     },
   };
 })();
-
-// What the app said about itself when the page started.
-const host = {
-  capabilities: {}, // what the app can do for the page
-};
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -466,15 +464,25 @@ function dataOf(result) {
 
 // callTool asks the app to call one of the connector's tools. The answer is
 // the tool's result, which may itself be a refusal (isError).
+//
+// The page does not look first at whether the app says it can do this. An
+// app reports what it supports when the page starts, but neither Claude nor
+// ChatGPT documents what it reports, and their own examples simply call. So
+// the page asks, and an app that will not do it says so in its answer.
 function callTool(name, args) {
   return bridge.request("tools/call", { name, arguments: args }, 75000);
 }
-function canCallTools() { return Boolean(host.capabilities.serverTools); }
+
+// appSaid quotes the app's own words after a refusal, when it gave any.
+function appSaid(error) {
+  const words = String((error && error.message) || "").trim().slice(0, 200);
+  return words ? " The app said: “" + words + "”" : "";
+}
 
 // tellAssistant leaves a note for the assistant about something the person
 // did on this page, so that its next answer starts from what is true now.
+// An app that takes no such notes refuses, and that is ignored.
 function tellAssistant(text) {
-  if (!host.capabilities.updateModelContext) return;
   bridge.request("ui/update-model-context", { content: [{ type: "text", text }] }, 15000).catch(() => {});
 }
 
@@ -626,7 +634,7 @@ function panelFor(booking) {
 
   if (panelState && panelState.node) {
     panel.append(panelState.node);
-  } else if (canCallTools()) {
+  } else {
     // The one change offered from the chart is the one asked for most. Any
     // other change of dates is asked for in the conversation.
     const extend = el("button", { type: "button", class: "secondary", text: "Extend by one night" });
@@ -650,7 +658,10 @@ async function previewExtension(booking, button) {
       new_departure: isoDay(dayNumber(booking.departure) + 1),
     });
   } catch (error) {
-    panelState = { node: el("p", { class: "problem", text: "The change could not be checked: " + error.message }) };
+    // A preview changes nothing, so whatever went wrong, nothing happened.
+    panelState = { node: el("p", { class: "problem", text: error.timedOut
+      ? "No answer came back in time. Nothing was changed. Try again, or ask for the change in the conversation."
+      : "This app did not check the change for the view. Nothing was changed. Ask for it in the conversation." + appSaid(error) }) };
     renderChart(chart);
     return;
   }
@@ -831,25 +842,6 @@ function confirmation(change) {
   const note = el("span", { class: "quiet", text: until });
   let timer = Number.isFinite(expires) ? setTimeout(expired, Math.min(expires - Date.now(), 2147483647)) : null;
 
-  if (!canCallTools()) {
-    // The app does not let a page call tools. Saying yes in the conversation
-    // does the same: the assistant holds the same token.
-    if (host.capabilities.message) {
-      const viaChat = el("button", { type: "button", class: "primary", text: "Confirm change" });
-      viaChat.addEventListener("click", (event) => {
-        if (!event.isTrusted) return;
-        viaChat.disabled = true;
-        bridge.request("ui/message", { role: "user", content: [{ type: "text", text: "Yes, make this change." }] }, 15000)
-          .then(() => box.replaceChildren(el("p", { class: "below", text: "Sent to the conversation." })))
-          .catch(() => box.replaceChildren(el("p", { class: "below", text: "To make this change, answer yes in the conversation." })));
-      });
-      box.append(el("div", { class: "actions" }, viaChat, note));
-    } else {
-      box.append(el("p", { class: "below", text: "To make this change, answer yes in the conversation. " + until }));
-    }
-    return box;
-  }
-
   const button = el("button", { type: "button", class: "primary", text: "Confirm change" });
   box.append(el("div", { class: "actions" }, button, note));
   button.addEventListener("click", async (event) => {
@@ -862,10 +854,16 @@ function confirmation(change) {
     try {
       result = await callTool(change.tool, change.args);
     } catch (error) {
-      // No answer is not a no. The change may have been made.
-      box.replaceChildren(el("p", { class: "problem", text: error.timedOut
-        ? "No answer came back, so it is not known whether the change was made. Look at the booking before trying again."
-        : "The app did not make the change: " + error.message }));
+      // Only one kind of failure is a certain no: the app answering that it
+      // does not pass on tool calls from a page at all ("method not found").
+      // Then saying yes in the conversation still works, because the
+      // assistant holds the same confirmation. After any other failure, or
+      // no answer, the request may have reached the connector, so the page
+      // must not claim that nothing happened.
+      const METHOD_NOT_FOUND = -32601;
+      box.replaceChildren(el("p", { class: "problem", text: error.code === METHOD_NOT_FOUND
+        ? "This app does not let the view make changes, so nothing was changed. To make this change, answer yes in the conversation."
+        : "The app did not complete the request, so it is not known whether the change was made. Look at the booking before trying again." + appSaid(error) }));
       return;
     }
     if (result.isError) {
@@ -958,7 +956,7 @@ function draw(result) {
 function stopWaiting() {
   if (resultArrived) return;
   const period = periodOf(toolArguments);
-  if (!period || !canCallTools()) {
+  if (!period) {
     show(el("p", { class: "quiet", text: "No result has arrived for this view. Ask again in the conversation to see it." }));
     return;
   }
@@ -970,7 +968,7 @@ function stopWaiting() {
     try {
       draw(await callTool("show_bookings", toolArguments));
     } catch (error) {
-      show(el("p", { class: "problem", text: "The bookings could not be loaded: " + error.message }));
+      show(el("p", { class: "problem", text: "The bookings could not be loaded here. Ask for them again in the conversation." + appSaid(error) }));
     }
   });
   show(el("p", { class: "quiet", text: "Bookings for " + span(period.first, period.last) + " are not loaded." }), el("div", { class: "actions" }, again));
@@ -1066,7 +1064,9 @@ function reportSize() {
     show(el("p", { class: "quiet", text: "This page is shown by apps that display a connector's views. Opened by itself it has nothing to show." }));
     return;
   }
-  host.capabilities = hello.hostCapabilities || {};
+  // One line for whoever opens the browser's console to see which app this
+  // is and what it says it supports. It holds nothing from a booking.
+  console.debug("Bookings view started in", hello.hostInfo, "which reports", hello.hostCapabilities);
   applyContext(hello.hostContext || {});
   bridge.notify("ui/notifications/initialized");
   reportSize();

@@ -198,19 +198,22 @@ func TestViewInABrowser(t *testing.T) {
 			Steps: []step{{"waitText": "This preview has expired."}, {"snap": "card"}, {"shot": "11-expired"}},
 		},
 		{
-			// An app that lets a page send a chat message but not call tools.
-			Name:  "confirming through the conversation",
-			Query: map[string]string{"caps": "message", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
+			// An app that does not pass a page's tool calls on, and says so.
+			Name:  "an app that calls no tools for a page",
+			Query: map[string]string{"caps": "none", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
 			Steps: []step{
 				{"wait": "button.primary"}, {"snap": "card"},
-				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "Sent to the conversation."}, {"snap": "sent"},
+				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "answer yes in the conversation"}, {"snap": "refused"}, {"shot": "12-app-calls-no-tools"},
 			},
 		},
 		{
-			// An app that lets a page do neither.
-			Name:  "no way to act from the page",
-			Query: map[string]string{"caps": "none", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
-			Steps: []step{{"waitText": "answer yes in the conversation"}, {"snap": "card"}, {"shot": "12-no-button"}},
+			// An app that tries and fails. Nobody knows how far the call got.
+			Name:  "an app that fails on the way",
+			Query: map[string]string{"caps": "broken", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
+			Steps: []step{
+				{"wait": "button.primary"},
+				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "it is not known whether the change was made"}, {"snap": "refused"},
+			},
 		},
 		{
 			// A conversation opened again later: the page starts, the result
@@ -463,13 +466,31 @@ func TestViewInABrowser(t *testing.T) {
 		wantEqual(t, "number of buttons", len(card.Buttons), 0)
 	})
 
-	t.Run("where the page may not call tools, yes is said in the conversation", func(t *testing.T) {
-		wantEqual(t, "tool calls from the page", len(sent("confirming through the conversation", "tools/call")), 0)
-		wantContains(t, strings.Join(sent("confirming through the conversation", "ui/message"), "\n"), "Yes, make this change.")
-		none := report.Scenes["no way to act from the page"]
-		wantEqual(t, "number of buttons", len(none.Snaps["card"].Buttons), 0)
-		wantEqual(t, "messages to the conversation", len(sent("no way to act from the page", "ui/message")), 0)
-		// Neither of these two scenes may have added the note.
+	t.Run("an app that will not act for the page is told apart from one that failed", func(t *testing.T) {
+		// The button is there in every app: what an app reports about itself
+		// is not relied on. An app that does not pass tool calls on is a
+		// certain no, and the page says how to go on.
+		none := report.Scenes["an app that calls no tools for a page"]
+		wantEqual(t, "buttons before the press", strings.Join(none.Snaps["card"].Buttons, "; "), "Confirm change")
+		wantContains(t, none.Snaps["refused"].Text, "This app does not let the view make changes, so nothing was changed.")
+		wantEqual(t, "buttons after the press", len(none.Snaps["refused"].Buttons), 0)
+
+		// An app that failed on the way may have reached the connector. The
+		// page must not say that nothing happened.
+		broken := report.Scenes["an app that fails on the way"].Snaps["refused"]
+		wantContains(t, broken.Text, "Look at the booking before trying again.")
+		wantContains(t, broken.Text, "The app said: “Upstream request failed”")
+		if strings.Contains(broken.Text, "nothing was changed") {
+			t.Errorf("after a failed call the page claims nothing was changed: %s", broken.Text)
+		}
+
+		// The page never writes into the conversation on the person's behalf.
+		for _, sc := range scenes {
+			if got := sent(sc.Name, "ui/message"); len(got) != 0 {
+				t.Errorf("scene %q: the page sent a chat message: %v", sc.Name, got)
+			}
+		}
+		// Neither of the two scenes added the note.
 		teaNow, _ := h.fake.Booking(ownerA, tea)
 		wantEqual(t, "Tea's notes in Beds24", teaNow.Notes, "Asked for a cot.")
 	})
