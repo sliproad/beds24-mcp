@@ -172,10 +172,38 @@ func TestANewAccountIsFilled(t *testing.T) {
 		if len(fake.Properties(owner)) != 1 || len(fake.Properties(owner)[0].Rooms) != 3 {
 			t.Errorf("the second run changed the property: %+v", fake.Properties(owner))
 		}
-		for _, want := range []string{`Property: "Villa Jadran" is there with its 3 room types.`, "Bookings: all 10 were already there."} {
+		for _, want := range []string{`Property: "Villa Jadran" is there with its 3 room types.`, "Bookings: 10 already there."} {
 			if !strings.Contains(again.String(), want) {
 				t.Errorf("the output does not say %q:\n%s", want, again.String())
 			}
+		}
+	})
+
+	t.Run("a later run puts back what was changed while trying things out", func(t *testing.T) {
+		// Somebody extended Ana's stay through the connector and added a
+		// note to Tea's booking.
+		fake.Edit(owner, ana.ID, func(b *beds24test.Booking) { b.Departure = "2027-01-15"; b.Notes = "Extended by one night." })
+		fake.Edit(owner, find("Kovač").ID, func(b *beds24test.Booking) { b.Notes = "Cot placed in the room." })
+
+		var again bytes.Buffer
+		o := options(fake, &again)
+		o.RefreshToken = kept
+		report, err := demodata.Run(context.Background(), o)
+		if err != nil || len(report.Problems) > 0 {
+			t.Fatalf("third run: %v, problems %v\n%s", err, report.Problems, again.String())
+		}
+		if report.Restored != 2 || report.Kept != 8 || report.Created != 0 {
+			t.Errorf("restored = %d, kept = %d, created = %d; want 2, 8, 0", report.Restored, report.Kept, report.Created)
+		}
+		back, _ := fake.Booking(owner, ana.ID)
+		if back.Departure != "2027-01-14" || back.Notes != "" {
+			t.Errorf("Ana's booking after the run: departure %s, notes %q", back.Departure, back.Notes)
+		}
+		if len(fake.Bookings(owner)) != 10 {
+			t.Errorf("the account has %d bookings; a changed booking must be put back, not made again", len(fake.Bookings(owner)))
+		}
+		if want := "Bookings: 2 put back as planned (Ana Horvat, Tea Kovač), 8 already there."; !strings.Contains(again.String(), want) {
+			t.Errorf("the output does not say %q:\n%s", want, again.String())
 		}
 	})
 

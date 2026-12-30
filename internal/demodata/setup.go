@@ -21,6 +21,9 @@ import (
 //   - It looks before it writes. Everything that is already there (the
 //     property, a room type, a booking) is kept and not made a second time,
 //     so the program can be run again after a failure.
+//   - Run again later, it puts its own bookings back as planned: dates that
+//     were changed and notes that were added while trying the connector out.
+//     That is what makes a demonstration repeatable.
 //   - It refuses an account that does not look like an empty test account:
 //     more than one property, or more than a handful of bookings it did not
 //     make. Invented guests have no place in an account that is in use.
@@ -71,10 +74,12 @@ type Options struct {
 type Report struct {
 	AccountID  int64
 	PropertyID int64
-	// Created and Kept count the bookings of the plan that were made by this
-	// run, and those that were already there.
-	Created int
-	Kept    int
+	// Created, Kept and Restored count the bookings of the plan that this
+	// run made, that were already there as planned, and that were there but
+	// had been changed and were put back.
+	Created  int
+	Kept     int
+	Restored int
 	// Problems are the things that did not work but did not stop the run. An
 	// empty list means the account is ready.
 	Problems []string
@@ -446,7 +451,8 @@ func (r *run) existingBookings(ctx context.Context) ([]beds24.Booking, error) {
 }
 
 // match finds the stay of the plan that a booking in Beds24 is: the same
-// room type, the same dates and the same guest.
+// guest in the same room type. The dates are not looked at, because moving
+// them is exactly what somebody trying the connector out does.
 func (r *run) match(booking beds24.Booking, properties []beds24.Property) (Stay, bool) {
 	roomName := ""
 	for _, property := range properties {
@@ -457,8 +463,8 @@ func (r *run) match(booking beds24.Booking, properties []beds24.Property) (Stay,
 		}
 	}
 	for _, stay := range r.Plan.Stays {
-		if booking.Arrival == stay.Arrival(r.Plan.Day) && booking.Departure == stay.Departure(r.Plan.Day) &&
-			sameName(booking.LastName, stay.LastName) && (roomName == "" || sameName(roomName, stay.Room)) {
+		if sameName(booking.FirstName, stay.FirstName) && sameName(booking.LastName, stay.LastName) &&
+			(roomName == "" || sameName(roomName, stay.Room)) {
 			return stay, true
 		}
 	}
@@ -525,75 +531,107 @@ func roomID(property beds24.Property, name string) int64 {
 // ---------------------------------------------------------------------------
 
 func (r *run) makeBookings(ctx context.Context, property beds24.Property) {
-	have := map[string]bool{}
+	plan := r.Plan
+	have := map[string]beds24.Booking{}
 	for _, booking := range r.before {
 		if stay, planned := r.match(booking, []beds24.Property{property}); planned {
-			have[stay.Guest()+stay.Arrival(r.Plan.Day)] = true
+			have[stay.Guest()] = booking
 		}
 	}
 
-	// Guests who are already in the house go in a request of their own. An
-	// arrival date in the past is the one thing here that Beds24 might turn
-	// down, and it should not take the other bookings with it.
-	var past, coming []Stay
-	for _, stay := range r.Plan.Stays {
+	// Three kinds of work. Guests who are already in the house go in a
+	// request of their own: an arrival date in the past is the one thing
+	// here that Beds24 might turn down, and it should not take the other
+	// bookings with it.
+	var past, coming, changed []Stay
+	for _, stay := range plan.Stays {
+		booking, exists := have[stay.Guest()]
 		switch {
-		case have[stay.Guest()+stay.Arrival(r.Plan.Day)]:
-			r.report.Kept++
-		case stay.From < 0:
+		case !exists && stay.From < 0:
 			past = append(past, stay)
-		default:
+		case !exists:
 			coming = append(coming, stay)
+		case booking.Arrival != stay.Arrival(plan.Day) || booking.Departure != stay.Departure(plan.Day) || strings.TrimSpace(booking.Notes) != "":
+			changed = append(changed, stay)
+		default:
+			r.report.Kept++
 		}
 	}
-	for _, batch := range [][]Stay{past, coming} {
+
+	describe := func(stay Stay) string {
+		return fmt.Sprintf("%s (%s, %s to %s)", stay.Guest(), stay.Room, stay.Arrival(plan.Day), stay.Departure(plan.Day))
+	}
+	send := func(batch []Stay, item func(Stay) map[string]any, verb string, count *int) {
 		if len(batch) == 0 {
-			continue
+			return
 		}
 		var items []map[string]any
 		for _, stay := range batch {
-			status := stay.Status
-			if status == "" {
-				status = beds24.StatusConfirmed
-			}
-			item := map[string]any{
-				"roomId": roomID(property, stay.Room), "status": status,
-				"arrival": stay.Arrival(r.Plan.Day), "departure": stay.Departure(r.Plan.Day),
-				"numAdult": stay.Adults, "numChild": stay.Children,
-				"firstName": stay.FirstName, "lastName": stay.LastName,
-				"price": stay.Price,
-			}
-			if stay.ArrivalTime != "" {
-				item["arrivalTime"] = stay.ArrivalTime
-			}
-			if stay.Comments != "" {
-				item["comments"] = stay.Comments
-			}
-			items = append(items, item)
+			items = append(items, item(stay))
 		}
 		results, err := r.post(ctx, "/bookings", items)
-		if err != nil {
-			for _, stay := range batch {
-				r.problem("The booking for %s (%s, %s to %s) was not created: %s.", stay.Guest(), stay.Room, stay.Arrival(r.Plan.Day), stay.Departure(r.Plan.Day), explainBeds24("", err))
-			}
-			continue
-		}
 		for i, stay := range batch {
-			if refusal := results.refusal(i); refusal != "" {
-				r.problem("The booking for %s (%s, %s to %s) was not created: %s.", stay.Guest(), stay.Room, stay.Arrival(r.Plan.Day), stay.Departure(r.Plan.Day), refusal)
-				continue
+			switch {
+			case err != nil:
+				r.problem("The booking for %s was not %s: %s.", describe(stay), verb, explainBeds24("", err))
+			case results.refusal(i) != "":
+				r.problem("The booking for %s was not %s: %s.", describe(stay), verb, results.refusal(i))
+			default:
+				*count++
 			}
-			r.report.Created++
 		}
 	}
-	switch {
-	case r.report.Created == 0 && r.report.Kept == len(r.Plan.Stays):
-		r.say("Bookings: all %d were already there.", r.report.Kept)
-	case r.report.Kept == 0:
-		r.say("Bookings: %d created.", r.report.Created)
-	default:
-		r.say("Bookings: %d created, %d were already there.", r.report.Created, r.report.Kept)
+	create := func(stay Stay) map[string]any {
+		status := stay.Status
+		if status == "" {
+			status = beds24.StatusConfirmed
+		}
+		item := map[string]any{
+			"roomId": roomID(property, stay.Room), "status": status,
+			"arrival": stay.Arrival(plan.Day), "departure": stay.Departure(plan.Day),
+			"numAdult": stay.Adults, "numChild": stay.Children,
+			"firstName": stay.FirstName, "lastName": stay.LastName,
+			"price": stay.Price,
+		}
+		if stay.ArrivalTime != "" {
+			item["arrivalTime"] = stay.ArrivalTime
+		}
+		if stay.Comments != "" {
+			item["comments"] = stay.Comments
+		}
+		return item
 	}
+	// Putting a booking back is the same kind of request the connector
+	// makes: the booking's id, and the fields to change.
+	restore := func(stay Stay) map[string]any {
+		return map[string]any{
+			"id":      have[stay.Guest()].ID,
+			"arrival": stay.Arrival(plan.Day), "departure": stay.Departure(plan.Day),
+			"notes": "",
+		}
+	}
+	send(past, create, "created", &r.report.Created)
+	send(coming, create, "created", &r.report.Created)
+	send(changed, restore, "put back as planned", &r.report.Restored)
+
+	var parts []string
+	if r.report.Created > 0 {
+		parts = append(parts, fmt.Sprintf("%d created", r.report.Created))
+	}
+	if r.report.Restored > 0 {
+		var names []string
+		for _, stay := range changed {
+			names = append(names, stay.Guest())
+		}
+		parts = append(parts, fmt.Sprintf("%d put back as planned (%s)", r.report.Restored, strings.Join(names, ", ")))
+	}
+	if r.report.Kept > 0 {
+		parts = append(parts, fmt.Sprintf("%d already there", r.report.Kept))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "none could be made")
+	}
+	r.say("Bookings: %s.", strings.Join(parts, ", "))
 }
 
 // ---------------------------------------------------------------------------
@@ -620,10 +658,8 @@ func (r *run) check(ctx context.Context, property beds24.Property) {
 		switch {
 		case !ok:
 			r.problem("Beds24 does not list a booking for %s (%s, %s to %s).", stay.Guest(), stay.Room, stay.Arrival(plan.Day), stay.Departure(plan.Day))
-		case booking.FirstName == "":
-			// Not an error of this run, but the connector's answers would be
-			// poorer: no first names.
-			r.problem("Beds24 returned the booking for %s without the guest's first name.", stay.Guest())
+		case booking.Arrival != stay.Arrival(plan.Day) || booking.Departure != stay.Departure(plan.Day):
+			r.problem("Beds24 lists the booking for %s from %s to %s; the plan has %s to %s.", stay.Guest(), booking.Arrival, booking.Departure, stay.Arrival(plan.Day), stay.Departure(plan.Day))
 		}
 	}
 
