@@ -509,14 +509,24 @@ func (t *toolset) searchBookings(ctx context.Context, session *accounts.Session,
 // during these days? search_bookings cannot say that in one step, because
 // it filters by the day a guest arrives or leaves, and a guest who arrived
 // last week and leaves next week does neither inside this week.
+//
+// It is also the tool whose result the connector's view draws as a chart
+// (see view.go): rooms down the side, nights across, one bar per stay. The
+// list of rooms in the result is there for that chart, so that a room nobody
+// has booked still gets its empty row.
 var showBookings = definition{
 	Name:  "show_bookings",
 	Title: "Show bookings in a period",
 	Description: "Lists every booking that has at least one night between two dates, at most 92 nights: guests who arrive, stay or leave in that period. " +
 		"Use it for questions about a span of days, such as who is staying this week or what is booked for the weekend. " +
-		"Cancelled bookings and blocked periods are left out.",
+		"Cancelled bookings and blocked periods are left out. " +
+		"In apps that display this connector's views, the person also sees the result as a chart of rooms and nights.",
 	Kind:  reads,
 	Scope: accounts.ScopeRead,
+	View:  true,
+	// The view can ask for the same period again, when a conversation is
+	// opened later and the app no longer has the result.
+	FromView: true,
 }
 
 type showBookingsIn struct {
@@ -526,12 +536,23 @@ type showBookingsIn struct {
 }
 
 type showBookingsOut struct {
-	FirstNight    string       `json:"first_night"`
-	LastNight     string       `json:"last_night"`
-	Nights        int          `json:"nights" jsonschema:"number of nights in the period"`
-	Bookings      []BookingOut `json:"bookings" jsonschema:"the bookings with a night in the period, earliest arrival first"`
-	Returned      int          `json:"returned"`
-	MoreAvailable bool         `json:"more_available" jsonschema:"true when more bookings match than were returned. Ask for a shorter period to see them"`
+	FirstNight    string          `json:"first_night"`
+	LastNight     string          `json:"last_night"`
+	Nights        int             `json:"nights" jsonschema:"number of nights in the period"`
+	Bookings      []BookingOut    `json:"bookings" jsonschema:"the bookings with a night in the period, earliest arrival first"`
+	Returned      int             `json:"returned"`
+	MoreAvailable bool            `json:"more_available" jsonschema:"true when more bookings match than were returned. Ask for a shorter period to see them"`
+	Rooms         []periodRoomOut `json:"rooms" jsonschema:"every room type the period was looked up for, including those with no booking in it"`
+}
+
+// periodRoomOut is one row of the chart: a room type, with the property it
+// belongs to.
+type periodRoomOut struct {
+	PropertyID int64  `json:"property_id"`
+	Property   string `json:"property,omitempty" jsonschema:"name of the property"`
+	RoomID     int64  `json:"room_id"`
+	Room       string `json:"room,omitempty" jsonschema:"name of the room type"`
+	Units      int    `json:"units" jsonschema:"how many identical units of this room type exist"`
 }
 
 func (t *toolset) showBookings(ctx context.Context, session *accounts.Session, in showBookingsIn) (showBookingsOut, error) {
@@ -588,5 +609,25 @@ func (t *toolset) showBookings(ctx context.Context, session *accounts.Session, i
 		Bookings:      found,
 		Returned:      len(found),
 		MoreAvailable: more,
+		Rooms:         names.periodRooms(in.PropertyID),
 	}, nil
+}
+
+// periodRooms lists the room types a period was looked up for: those of one
+// property, or of every property when propertyID is 0. They come in the
+// order Beds24 lists them, which is the order the owner knows them in.
+func (d directory) periodRooms(propertyID int64) []periodRoomOut {
+	rooms := []periodRoomOut{}
+	for _, property := range d.ordered {
+		if propertyID != 0 && property.ID != propertyID {
+			continue
+		}
+		for _, room := range property.Rooms {
+			rooms = append(rooms, periodRoomOut{
+				PropertyID: property.ID, Property: property.Name,
+				RoomID: room.ID, Room: room.Name, Units: max(room.Units, 1),
+			})
+		}
+	}
+	return rooms
 }

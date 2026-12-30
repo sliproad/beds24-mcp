@@ -54,6 +54,11 @@ var previewBookingDatesChange = definition{
 	// The preview changes nothing, but it is only useful to a connection
 	// that may change bookings, so it asks for the same scope as the commit.
 	Scope: accounts.ScopeWrite,
+	// The view draws the preview as a card with a "Confirm change" button.
+	// It also asks for a preview itself, when the person presses "Extend by
+	// one night" on a stay in the chart.
+	View:     true,
+	FromView: true,
 }
 
 var updateBookingDates = definition{
@@ -67,6 +72,8 @@ var updateBookingDates = definition{
 	// Beds24 passes changed availability on to the booking sites the
 	// property is listed on, so the effect is not confined to the account.
 	ReachesOutside: true,
+	// The "Confirm change" button in the view calls this tool.
+	FromView: true,
 }
 
 type bookingDatesIn struct {
@@ -413,6 +420,7 @@ var previewBookingNote = definition{
 		"add_booking_note needs that token, so this is always the first of the two calls.",
 	Kind:  reads,
 	Scope: accounts.ScopeWrite,
+	View:  true,
 }
 
 var addBookingNote = definition{
@@ -421,8 +429,9 @@ var addBookingNote = definition{
 	Description: "Adds a note to the staff notes of one booking in Beds24. Existing notes are kept; the new note goes on a new line. " +
 		"It requires the confirmation_token from preview_booking_note and the same booking_id and note that were previewed; otherwise it refuses and changes nothing. " +
 		"Guests do not see staff notes.",
-	Kind:  addsWithoutChanging,
-	Scope: accounts.ScopeWrite,
+	Kind:     addsWithoutChanging,
+	Scope:    accounts.ScopeWrite,
+	FromView: true,
 }
 
 type bookingNoteIn struct {
@@ -573,19 +582,20 @@ func (t *toolset) spendConfirmation(ctx context.Context, token string, change co
 	id, expires, err := t.Confirm.Check(token, change)
 	switch {
 	case errors.Is(err, confirm.ErrExpired):
-		return refuse("The confirmation_token has expired; a token is valid for ten minutes. Nothing was changed. Call %s again and use the new token.", previewTool)
+		return refuseBecause(reasonExpired, "The confirmation_token has expired; a token is valid for ten minutes. Nothing was changed. Call %s again and use the new token.", previewTool)
 	case errors.Is(err, confirm.ErrDifferentChange):
 		return refuse("The confirmation_token was issued for a different change. Nothing was changed. A token only works with exactly the values that were previewed: call %s with the values to apply, then use the token it returns.", previewTool)
 	case errors.Is(err, confirm.ErrStateChanged):
 		// The booking is not as the preview saw it. Often that is this
-		// token's own doing: it has already made its change, and the same
-		// call arrives a second time. Saying "the booking changed, preview
-		// again" would then invite the same change once more, a note added
-		// twice. So look, and say what happened.
+		// token's own doing: it has already made its change, through the
+		// assistant or through the button in the connector's view, and now
+		// the other of the two tries as well. Saying "the booking changed,
+		// preview again" would then invite the same change a second time, a
+		// note added twice. So look, and say what happened.
 		if used, lookupErr := t.Store.ConfirmationWasUsed(ctx, id); lookupErr == nil && used {
-			return refuse(alreadyUsed, bookingID, previewTool)
+			return refuseBecause(reasonUsed, alreadyUsed, bookingID, previewTool)
 		}
-		return refuse("Booking %d has changed since it was previewed, so the earlier confirmation no longer applies. Nothing was changed. Call %s again.", bookingID, previewTool)
+		return refuseBecause(reasonChanged, "Booking %d has changed since it was previewed, so the earlier confirmation no longer applies. Nothing was changed. Call %s again.", bookingID, previewTool)
 	case err != nil:
 		return refuse("That is not a confirmation_token this connector issued. Nothing was changed. Call %s first and pass on the confirmation_token it returns, unchanged.", previewTool)
 	}
@@ -596,15 +606,16 @@ func (t *toolset) spendConfirmation(ctx context.Context, token string, change co
 	// arriving together to both pass the check and both write.
 	err = t.Store.UseConfirmation(ctx, id, expires)
 	if errors.Is(err, store.ErrAlreadyUsed) {
-		return refuse(alreadyUsed, bookingID, previewTool)
+		return refuseBecause(reasonUsed, alreadyUsed, bookingID, previewTool)
 	}
 	return err
 }
 
-// alreadyUsed is the answer to a token that has made its one change. It
-// says that the change exists and where to look, and does not send the
-// assistant back to the preview: that is how a change gets made twice.
-const alreadyUsed = "This confirmation_token was already used, and the change it confirms has been made by an earlier call. This call changed nothing. Use get_booking to see booking %d as it is now. To make another change, call %s again."
+// alreadyUsed is the answer to a token that has made its one change. It says
+// where to look, because the usual way to get here is that the person pressed
+// "Confirm change" in the connector's view and the assistant then tries to
+// make the same change itself (or the other way round).
+const alreadyUsed = "This confirmation_token was already used, and the change it confirms has been made: by an earlier call, or by the person pressing Confirm change in the connector's view. This call changed nothing. Use get_booking to see booking %d as it is now. To make another change, call %s again."
 
 // upperFirst returns text with its first letter as a capital, for starting
 // a sentence with it.

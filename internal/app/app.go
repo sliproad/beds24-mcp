@@ -135,11 +135,15 @@ func New(o Options) (*App, error) {
 		WebsiteURL: cfg.RepositoryURL,
 	}, &mcp.ServerOptions{
 		Instructions: tools.Instructions,
-		// Say exactly what this server supports: tools, and a tool list
-		// that never changes while it runs. An empty value also switches
-		// off the SDK's default "logging" capability, which the protocol
-		// has deprecated.
-		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		// Say exactly what this server supports: tools, and resources (the
+		// one page that draws some tool results; see tools/view.go). Both
+		// lists stay the same while the server runs. Naming them also
+		// switches off the SDK's default "logging" capability, which the
+		// protocol has deprecated.
+		Capabilities: &mcp.ServerCapabilities{
+			Tools:     &mcp.ToolCapabilities{},
+			Resources: &mcp.ResourceCapabilities{},
+		},
 	})
 	tools.Register(server, tools.Deps{
 		Accounts:            manager,

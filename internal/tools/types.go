@@ -78,6 +78,8 @@ type BookingDetailOut struct {
 type directory struct {
 	properties map[int64]beds24.Property
 	rooms      map[int64]beds24.Room
+	// ordered is the same properties in the order Beds24 lists them.
+	ordered []beds24.Property
 }
 
 // directoryFor builds a directory from the account's (cached) property list.
@@ -89,6 +91,7 @@ func directoryFor(ctx context.Context, session *accounts.Session) (directory, er
 	d := directory{
 		properties: make(map[int64]beds24.Property, len(properties)),
 		rooms:      make(map[int64]beds24.Room),
+		ordered:    properties,
 	}
 	for _, property := range properties {
 		d.properties[property.ID] = property

@@ -20,10 +20,12 @@
 // nothing about the booking. It can pass through the model safely: the model
 // cannot make a valid one, and changing a single character breaks it.
 //
-// What this does not prove: that a person read the preview. The app in front
-// of the model (Claude, ChatGPT) is what asks the person before a write tool
-// runs. This package makes sure the server holds its side of the bargain: a
-// write is only possible after a preview of that same write.
+// What this does not prove: that a person read the preview. Asking the person
+// is done in front of this server: by the app (Claude, ChatGPT) before it lets
+// the model run a write tool, or by the "Confirm change" button in the
+// connector's own view (tools/view.go). This package makes sure the server
+// holds its side of the bargain: a write is only possible after a preview of
+// that same write.
 package confirm
 
 import (

@@ -1,0 +1,1078 @@
+<!doctype html>
+<!--
+  The connector's view: the one page that apps which implement MCP Apps
+  (Claude, ChatGPT and others) show inside a conversation. See view.go for
+  how it reaches them.
+
+  It draws two things, depending on the tool result it is handed:
+
+    - a booking chart for show_bookings: rooms down the side, nights across,
+      one bar per stay;
+    - a card with a "Confirm change" button for the two preview tools.
+
+  Rules this file keeps to:
+
+    - One file. Styles and script are inside it and nothing is loaded from
+      anywhere, so the frame it runs in may be forbidden all network access.
+    - It talks only to the app around it, in JSON-RPC messages sent with
+      postMessage, as the MCP Apps specification (2026-01-26) describes. It
+      cannot reach Beds24 or the connector by itself. To change a booking it
+      asks the app to call the same write tool the assistant would call, with
+      the confirmation token from the preview.
+    - Everything from a booking (guest names, notes) is put on the page as
+      text, never as markup. A guest can write anything into a name; here it
+      can only ever be shown.
+    - Colours and fonts come from the app when it offers them, so the page
+      looks at home in Claude and in ChatGPT, in light and in dark. Slip
+      Road's amber marks the one thing a person is about to change.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Apps give their colours as "this in light, that in dark" (the CSS
+     function light-dark). This line lets the browser resolve them. -->
+<meta name="color-scheme" content="light dark">
+<title>Bookings</title>
+<style>
+  /* The names on the left are this page's own. Each takes the app's value
+     when the app supplies one (the names starting with "color-", "font-" and
+     "border-" are the ones the specification standardises) and falls back to
+     a value of its own otherwise. */
+  :root {
+    --paper: var(--color-background-primary, #ffffff);
+    --paper-2: var(--color-background-secondary, #f1f4f4);
+    --ink: var(--color-text-primary, #231f20);
+    --ink-2: var(--color-text-secondary, #5e5b5c);
+    --rule: var(--color-border-tertiary, rgba(35, 31, 32, 0.12));
+    --lane: var(--color-border-primary, rgba(35, 31, 32, 0.34));
+    --danger: var(--color-text-danger, #b42318);
+    --radius: var(--border-radius-sm, 4px);
+    /* A stay is asphalt on a light page and road paint on a dark one. */
+    --stay: #231f20;
+    --stay-ink: #e0e8e8;
+    /* Amber is for what is about to change, and for the button that changes it. */
+    --amber: #ffb81c;
+    --amber-ink: #231f20;
+    /* The narrowest a night may be, and the widest a room's name may be. */
+    --cell: 2.4rem;
+    --label: 9.5rem;
+  }
+  :root[data-theme="dark"] {
+    --paper: var(--color-background-primary, #231f20);
+    --paper-2: var(--color-background-secondary, #2f2b2c);
+    --ink: var(--color-text-primary, #e0e8e8);
+    --ink-2: var(--color-text-secondary, #a9b1b1);
+    --rule: var(--color-border-tertiary, rgba(224, 232, 232, 0.13));
+    --lane: var(--color-border-primary, rgba(224, 232, 232, 0.36));
+    --danger: var(--color-text-danger, #ff9b8f);
+    --stay: #e0e8e8;
+    --stay-ink: #231f20;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 14px 16px 12px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+    font-size: 14px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  h1, h2, p, dl, dd, ul, blockquote, pre { margin: 0; }
+  h1, h2 { font-size: 15px; line-height: 1.3; font-weight: 650; }
+  .quiet { color: var(--ink-2); }
+
+  /* ---- The heading above a chart or a card -------------------------------- */
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 16px;
+    margin-bottom: 10px;
+  }
+  .head .when { color: var(--ink-2); }
+
+  /* ---- The chart ---------------------------------------------------------- */
+  /* One grid holds everything, so that the days in the heading, the nights
+     under them and the bars line up exactly: the first column is the room's
+     name, then one column per night. */
+  .scroller { overflow-x: auto; overscroll-behavior-x: contain; }
+  .grid {
+    display: grid;
+    /* The first column is as wide as the longest room name, up to the limit
+       set on .room. It keeps that width when the nights do not all fit; the
+       nights scroll sideways under it instead. */
+    grid-template-columns: max-content repeat(var(--nights), minmax(var(--cell), 1fr));
+    grid-auto-rows: 2.125rem;
+    min-width: min-content;
+    border-bottom: 1px dashed var(--lane);
+  }
+  .corner, .room { position: sticky; left: 0; z-index: 2; background: var(--paper); }
+  .corner { grid-row: 1; grid-column: 1; }
+  .day {
+    grid-row: 1;
+    padding: 0 0 6px;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .day .dow { display: block; color: var(--ink-2); font-size: 11px; }
+  .day .dom { display: block; font-size: 13px; }
+  /* The first of a month carries the month's name where the weekday would be. */
+  .day.month-start .dow { color: var(--ink); font-weight: 650; }
+
+  .property {
+    grid-column: 1 / -1;
+    align-self: end;
+    padding: 0 0 4px;
+    font-weight: 650;
+    position: sticky;
+    left: 0;
+  }
+  /* A dashed line between two rooms, like the line between two lanes. */
+  .room, .night { border-top: 1px dashed var(--lane); }
+  .room {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    max-width: var(--label);
+    padding: 0 12px 0 0;
+    /* The line between the names and the nights belongs to the names, so
+       that it stays put when the nights scroll sideways under it. */
+    border-right: 1px solid var(--rule);
+    line-height: 1.2;
+  }
+  .room .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room .units { color: var(--ink-2); font-size: 12px; }
+  .night { border-right: 1px solid var(--rule); }
+  .night.weekend { background: var(--paper-2); }
+
+  .stay {
+    z-index: 1;
+    min-width: 0;
+    margin: 4px 2px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--stay);
+    color: var(--stay-ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  /* A stay that began before the first night shown, or runs on after the
+     last, meets the edge of the chart squarely. */
+  .stay.from-before { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .stay.runs-on { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  /* A booking on request is not a firm one yet: an outline, not a block. */
+  .stay.request { background: var(--paper); color: var(--ink); border: 1.5px dashed var(--ink); }
+  .stay[aria-pressed="true"] { background: var(--amber); color: var(--amber-ink); border: 0; }
+  @media (hover: hover) { .stay:hover { opacity: 0.86; } }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .below { margin-top: 8px; color: var(--ink-2); }
+
+  /* ---- The selected stay, under the chart --------------------------------- */
+  .panel {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+  .panel .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+  .panel .facts { min-width: 12rem; flex: 1 1 14rem; }
+  .panel .card { margin-top: 14px; }
+
+  /* ---- The confirmation card ---------------------------------------------- */
+  .who { margin-bottom: 10px; }
+  .strip {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(2rem, 3rem);
+    justify-content: start;
+    margin: 2px 0 10px;
+    overflow-x: auto;
+  }
+  .strip .cell { text-align: center; line-height: 1.2; }
+  .strip .dow { display: block; color: var(--ink-2); font-size: 11px; }
+  .strip .dom { display: block; font-size: 13px; }
+  .strip .block { display: block; height: 1.5rem; margin: 5px 1px 0; border-radius: 3px; }
+  .strip .kept .block { background: var(--stay); }
+  .strip .added .block { background: var(--amber); }
+  .strip .removed .block { border: 1.5px dashed var(--ink-2); }
+  .strip .blocked .block {
+    border: 1.5px solid var(--danger);
+    background: repeating-linear-gradient(135deg, transparent 0 4px, var(--danger) 4px 5.5px);
+  }
+
+  dl.change { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; }
+  dl.change dt { color: var(--ink-2); }
+  .effect { margin-top: 6px; }
+  .cannot { margin-top: 8px; color: var(--danger); }
+  ul.warnings { margin-top: 10px; padding-left: 1.1rem; color: var(--ink-2); }
+  ul.warnings li + li { margin-top: 3px; }
+
+  blockquote.note {
+    padding: 2px 0 2px 12px;
+    border-left: 3px solid var(--amber);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .after-label { margin-top: 10px; color: var(--ink-2); }
+  pre.notes {
+    margin-top: 4px;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-top: 14px;
+  }
+  button.primary, button.secondary {
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: var(--radius);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary { border: 0; background: var(--amber); color: var(--amber-ink); }
+  button.secondary { border: 1.5px solid var(--lane); background: transparent; color: var(--ink); }
+  button[disabled] { opacity: 0.55; cursor: default; }
+  .done { margin-top: 12px; font-weight: 600; }
+  .done + p { margin-top: 2px; }
+  .problem { color: var(--danger); }
+  .panel .problem, .card .problem { margin-top: 10px; }
+
+  /* ---- Under everything --------------------------------------------------- */
+  footer {
+    margin-top: 14px;
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+
+  @media (max-width: 26rem) {
+    body { padding: 12px 12px 10px; }
+    :root { --cell: 2.15rem; --label: 6.5rem; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stay, button.primary, button.secondary { transition: background-color 120ms, color 120ms; }
+  }
+</style>
+</head>
+<body>
+<main id="main" aria-live="polite"><p class="quiet">Loading…</p></main>
+<footer>Unofficial demo by Slip Road. Not affiliated with Beds24.</footer>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Talking to the app
+//
+// The page and the app exchange JSON-RPC 2.0 messages through postMessage. A
+// message with a "method" and an "id" is a request and gets an answer with
+// the same id; one with a "method" and no "id" is a notification.
+// ---------------------------------------------------------------------------
+
+const bridge = (() => {
+  let nextId = 1;
+  const waiting = new Map(); // id of a request we sent -> what to do with the answer
+  const handlers = {};       // method the app may send -> function
+
+  function post(message) {
+    // The app's own address is not known to a page inside its sandbox, so
+    // the message is addressed to whatever frame is around this one.
+    window.parent.postMessage(message, "*");
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return; // only the app speaks to this page
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+
+    if (typeof message.method === "string") {
+      const handle = handlers[message.method];
+      if (message.id === undefined) {
+        if (handle) handle(message.params || {});
+        return;
+      }
+      // A request from the app. It waits for an answer, so it always gets one.
+      if (!handle) {
+        post({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+        return;
+      }
+      post({ jsonrpc: "2.0", id: message.id, result: handle(message.params || {}) || {} });
+      return;
+    }
+
+    const entry = waiting.get(message.id);
+    if (!entry) return;
+    waiting.delete(message.id);
+    clearTimeout(entry.timer);
+    if (message.error) entry.reject(new Error(message.error.message || "The app refused the request."));
+    else entry.resolve(message.result || {});
+  });
+
+  return {
+    on(method, handle) { handlers[method] = handle; },
+    notify(method, params) { post({ jsonrpc: "2.0", method, params: params || {} }); },
+    request(method, params, timeoutMs) {
+      return new Promise((resolve, reject) => {
+        const id = nextId++;
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          reject(Object.assign(new Error("The app did not answer in time."), { timedOut: true }));
+        }, timeoutMs);
+        waiting.set(id, { resolve, reject, timer });
+        post({ jsonrpc: "2.0", id, method, params: params || {} });
+      });
+    },
+  };
+})();
+
+// What the app said about itself when the page started.
+const host = {
+  capabilities: {}, // what the app can do for the page
+};
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+// el builds an element. Text only ever goes in through textContent, so
+// nothing from a booking can turn into markup.
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "onclick") node.addEventListener("click", value);
+    else node.setAttribute(key, value === true ? "" : String(value));
+  }
+  for (const child of children.flat()) {
+    if (child !== undefined && child !== null && child !== false) node.append(child);
+  }
+  return node;
+}
+
+function show(...nodes) {
+  document.getElementById("main").replaceChildren(...nodes.flat().filter(Boolean));
+}
+
+// Dates arrive as "2027-01-15". They are days, not moments, so they are
+// counted as whole days since 1 January 1970 and never meet a time zone.
+const DAY_MS = 86400000;
+function dayNumber(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ""));
+  if (!match) return NaN;
+  return Math.round(Date.UTC(+match[1], +match[2] - 1, +match[3]) / DAY_MS);
+}
+function isoDay(day) { return new Date(day * DAY_MS).toISOString().slice(0, 10); }
+function dateOf(day) { return new Date(day * DAY_MS); }
+
+// The page's words are English, so its dates are too, written day first with
+// the month spelled out ("10 January 2027"): a form nobody misreads, whichever
+// order they write dates in themselves.
+function fmt(options) {
+  return new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: "UTC" }, options));
+}
+function weekday(day) { return fmt({ weekday: "short" }).format(dateOf(day)); }
+function monthShort(day) { return fmt({ month: "short" }).format(dateOf(day)); }
+function monthLong(day) { return fmt({ month: "long" }).format(dateOf(day)); }
+function dayOfMonth(day) { return dateOf(day).getUTCDate(); }
+function yearOf(day) { return dateOf(day).getUTCFullYear(); }
+function isWeekend(day) { const d = dateOf(day).getUTCDay(); return d === 0 || d === 6; }
+function longDay(day) { return dayOfMonth(day) + " " + monthLong(day); }
+// span writes two days as one phrase and says each thing once:
+// "10–14 January 2027", "28 January – 3 February 2027",
+// "28 December 2026 – 3 January 2027".
+function span(from, to) {
+  const end = longDay(to) + " " + yearOf(to);
+  if (from === to) return end;
+  if (yearOf(from) !== yearOf(to)) return longDay(from) + " " + yearOf(from) + " – " + end;
+  if (monthLong(from) !== monthLong(to)) return longDay(from) + " – " + end;
+  return dayOfMonth(from) + "–" + end;
+}
+function nightsText(count) { return count + (count === 1 ? " night" : " nights"); }
+// listDays writes a few days as words: "14 January", "13 and 14 January",
+// "30 and 31 January and 1 February".
+function listDays(days) {
+  const join = (parts) => parts.length <= 1 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
+  const months = [];
+  for (const day of days) {
+    const month = monthLong(day);
+    const last = months[months.length - 1];
+    if (last && last.month === month) last.days.push(dayOfMonth(day));
+    else months.push({ month, days: [dayOfMonth(day)] });
+  }
+  return months.map((entry) => join(entry.days) + " " + entry.month).join(" and ");
+}
+
+function guestsText(booking) {
+  const parts = [];
+  if (booking.adults) parts.push(booking.adults + (booking.adults === 1 ? " adult" : " adults"));
+  if (booking.children) parts.push(booking.children + (booking.children === 1 ? " child" : " children"));
+  return parts.join(", ");
+}
+function guestName(booking) { return booking.guest_name || "Booking " + booking.booking_id; }
+function placeText(booking) {
+  if (booking.room && booking.property) return booking.room + " at " + booking.property;
+  return booking.room || booking.property || "";
+}
+const STATUS_WORDS = { confirmed: "Confirmed", new: "New", request: "On request", cancelled: "Cancelled", inquiry: "Inquiry", black: "Blocked period" };
+
+// textOf joins what a tool result says in words.
+function textOf(result) {
+  return ((result && result.content) || [])
+    .filter((block) => block && block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text)
+    .join("\n");
+}
+// dataOf returns a tool result's data. Apps hand it over as structuredContent;
+// one that passes on only the text still works, because the text is the same
+// data written as JSON.
+function dataOf(result) {
+  if (result && result.structuredContent && typeof result.structuredContent === "object") return result.structuredContent;
+  try {
+    const parsed = JSON.parse(textOf(result));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// callTool asks the app to call one of the connector's tools. The answer is
+// the tool's result, which may itself be a refusal (isError).
+function callTool(name, args) {
+  return bridge.request("tools/call", { name, arguments: args }, 75000);
+}
+function canCallTools() { return Boolean(host.capabilities.serverTools); }
+
+// tellAssistant leaves a note for the assistant about something the person
+// did on this page, so that its next answer starts from what is true now.
+function tellAssistant(text) {
+  if (!host.capabilities.updateModelContext) return;
+  bridge.request("ui/update-model-context", { content: [{ type: "text", text }] }, 15000).catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
+// The booking chart
+// ---------------------------------------------------------------------------
+
+// What the chart currently shows; kept so that a confirmed change can be
+// drawn without asking Beds24 again.
+let chart = null;
+let selectedId = null;
+
+function renderChart(data) {
+  chart = data;
+  const first = dayNumber(data.first_night);
+  const last = dayNumber(data.last_night);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) {
+    show(el("p", { class: "problem", text: "The period of this result could not be read." }));
+    return;
+  }
+  const count = last - first + 1;
+  const bookings = Array.isArray(data.bookings) ? data.bookings : [];
+
+  // The rows: every room the result names, then any room that only shows up
+  // in a booking (which would mean the property list was out of date).
+  const rows = (Array.isArray(data.rooms) ? data.rooms : []).map((room) => Object.assign({}, room));
+  const known = new Set(rows.map((room) => room.room_id));
+  for (const booking of bookings) {
+    if (known.has(booking.room_id)) continue;
+    known.add(booking.room_id);
+    rows.push({ property_id: booking.property_id, property: booking.property, room_id: booking.room_id, room: booking.room, units: 1 });
+  }
+  const properties = [...new Set(rows.map((room) => room.property_id))];
+
+  const title = properties.length === 1 && rows[0].property ? rows[0].property : "Bookings";
+  const grid = el("div", { class: "grid", role: "group", "aria-label": "Bookings by room, " + span(first, last) });
+  grid.style.setProperty("--nights", count);
+
+  grid.append(el("div", { class: "corner" }));
+  for (let i = 0; i < count; i++) {
+    const day = first + i;
+    const monthStart = dayOfMonth(day) === 1;
+    const cell = el("div", { class: "day" + (monthStart ? " month-start" : "") },
+      el("span", { class: "dow", text: monthStart ? monthShort(day) : weekday(day) }),
+      el("span", { class: "dom", text: dayOfMonth(day) }));
+    cell.style.gridColumn = String(i + 2);
+    grid.append(cell);
+  }
+
+  let row = 2;
+  let property = null;
+  for (const room of rows) {
+    if (properties.length > 1 && room.property_id !== property) {
+      property = room.property_id;
+      const heading = el("div", { class: "property", text: room.property || "Property " + room.property_id });
+      heading.style.gridRow = String(row);
+      grid.append(heading);
+      row++;
+    }
+
+    // Stays of this room, cut to the period, each given a line of its own so
+    // that two guests in two units of one room type do not cover each other.
+    const stays = bookings
+      .filter((booking) => booking.room_id === room.room_id)
+      .map((booking) => {
+        const arrival = dayNumber(booking.arrival);
+        const departure = dayNumber(booking.departure);
+        return { booking, arrival, departure, start: Math.max(arrival, first) - first, end: Math.min(departure, last + 1) - first };
+      })
+      .filter((stay) => stay.end > stay.start)
+      .sort((a, b) => a.start - b.start || a.booking.booking_id - b.booking.booking_id);
+    const lineEnds = [];
+    for (const stay of stays) {
+      let line = lineEnds.findIndex((end) => end <= stay.start);
+      if (line < 0) line = lineEnds.length;
+      lineEnds[line] = stay.end;
+      stay.line = line;
+    }
+    const lines = Math.max(1, lineEnds.length);
+
+    const label = el("div", { class: "room" },
+      el("span", { class: "name", text: room.room || "Room " + room.room_id, title: room.room }),
+      room.units > 1 && el("span", { class: "units", text: room.units + " units" }));
+    label.style.gridRow = row + " / span " + lines;
+    label.style.gridColumn = "1";
+    grid.append(label);
+
+    for (let i = 0; i < count; i++) {
+      const night = el("div", { class: "night" + (isWeekend(first + i) ? " weekend" : "") });
+      night.style.gridRow = row + " / span " + lines;
+      night.style.gridColumn = String(i + 2);
+      grid.append(night);
+    }
+
+    for (const stay of stays) {
+      const booking = stay.booking;
+      const bar = el("button", {
+        type: "button",
+        class: "stay" + (booking.status === "request" ? " request" : "") + (stay.arrival < first ? " from-before" : "") + (stay.departure > last + 1 ? " runs-on" : ""),
+        "aria-pressed": booking.booking_id === selectedId ? "true" : "false",
+        "aria-label": [guestName(booking), booking.room, span(stay.arrival, stay.departure) + ", " + nightsText(stay.departure - stay.arrival), STATUS_WORDS[booking.status] || booking.status].filter(Boolean).join(". "),
+        title: guestName(booking),
+        text: guestName(booking),
+        onclick: () => select(booking.booking_id),
+      });
+      bar.style.gridRow = String(row + stay.line);
+      bar.style.gridColumn = (stay.start + 2) + " / span " + (stay.end - stay.start);
+      grid.append(bar);
+    }
+    row += lines;
+  }
+
+  let below = null;
+  if (rows.length === 0) below = "This Beds24 account has no rooms yet.";
+  else if (bookings.length === 0) below = "No bookings in this period.";
+  else if (data.more_available) below = "Showing the first " + bookings.length + " bookings. Ask for a shorter period to see the rest.";
+
+  const selected = bookings.find((booking) => booking.booking_id === selectedId);
+  show(
+    el("header", { class: "head" }, el("h1", { text: title }), el("p", { class: "when", text: span(first, last) })),
+    el("div", { class: "scroller" }, grid),
+    below && el("p", { class: "below", text: below }),
+    selected && panelFor(selected),
+  );
+}
+
+function select(bookingId) {
+  selectedId = selectedId === bookingId ? null : bookingId;
+  panelState = null;
+  renderChart(chart);
+}
+
+// What the panel under the chart shows besides the booking's facts: nothing,
+// a message, or the preview of a change.
+let panelState = null;
+
+function panelFor(booking) {
+  const arrival = dayNumber(booking.arrival);
+  const departure = dayNumber(booking.departure);
+  const source = booking.source ? "Booked through " + booking.source : "Booked directly";
+  const facts = el("div", { class: "facts" },
+    el("h2", { text: guestName(booking) }),
+    el("p", { text: placeText(booking) }),
+    el("p", { text: [span(arrival, departure), nightsText(departure - arrival), guestsText(booking)].filter(Boolean).join(", ") }),
+    el("p", { class: "quiet", text: [STATUS_WORDS[booking.status] || booking.status, source, "Booking " + booking.booking_id].filter(Boolean).join(". ") + "." }));
+
+  const top = el("div", { class: "top" }, facts);
+  const panel = el("section", { class: "panel", "aria-label": "Selected booking" }, top);
+
+  if (panelState && panelState.node) {
+    panel.append(panelState.node);
+  } else if (canCallTools()) {
+    // The one change offered from the chart is the one asked for most. Any
+    // other change of dates is asked for in the conversation.
+    const extend = el("button", { type: "button", class: "secondary", text: "Extend by one night" });
+    extend.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      previewExtension(booking, extend);
+    });
+    top.append(extend);
+  }
+  return panel;
+}
+
+async function previewExtension(booking, button) {
+  button.disabled = true;
+  button.textContent = "Checking with Beds24…";
+  let result;
+  try {
+    result = await callTool("preview_booking_dates_change", {
+      booking_id: booking.booking_id,
+      new_arrival: booking.arrival,
+      new_departure: isoDay(dayNumber(booking.departure) + 1),
+    });
+  } catch (error) {
+    panelState = { node: el("p", { class: "problem", text: "The change could not be checked: " + error.message }) };
+    renderChart(chart);
+    return;
+  }
+  const preview = dataOf(result);
+  if (result.isError || !preview || !preview.booking) {
+    panelState = { node: explainRefusal(result) };
+  } else {
+    panelState = { node: el("div", { class: "card" }, datesBody(preview, { inChart: true })) };
+  }
+  if (booking.booking_id === selectedId) renderChart(chart);
+}
+
+// ---------------------------------------------------------------------------
+// The confirmation card
+// ---------------------------------------------------------------------------
+
+// A change of dates, previewed by preview_booking_dates_change.
+function renderDatesCard(preview) {
+  const booking = preview.booking;
+  show(el("section", { class: "card" },
+    el("header", { class: "head" }, el("h1", { text: "Change of dates" })),
+    el("p", { class: "who", text: [guestName(booking), placeText(booking)].filter(Boolean).join(", ") }),
+    datesBody(preview, {})));
+}
+
+function datesBody(preview, options) {
+  const booking = preview.booking;
+  const oldArrival = dayNumber(booking.arrival);
+  const oldDeparture = dayNumber(booking.departure);
+  const newArrival = dayNumber(preview.new_arrival);
+  const newDeparture = dayNumber(preview.new_departure);
+  // The added nights the booking cannot be given, each with the reason.
+  const conflicts = new Map((preview.conflicts || []).map((conflict) => [dayNumber(conflict.night), conflict.reason]));
+  const nodes = [];
+
+  // Every night of the old and the new stay, each marked as kept, added,
+  // taken away, or wanted but not free.
+  const from = Math.min(oldArrival, newArrival);
+  const to = Math.max(oldDeparture, newDeparture); // the day after the last night
+  const added = [];
+  const removed = [];
+  const cells = [];
+  for (let day = from; day < to; day++) {
+    const before = day >= oldArrival && day < oldDeparture;
+    const after = day >= newArrival && day < newDeparture;
+    if (!before && !after) continue; // a gap between the old stay and the new
+    let kind = "kept";
+    if (after && !before) { kind = conflicts.has(day) ? "blocked" : "added"; added.push(day); }
+    if (before && !after) { kind = "removed"; removed.push(day); }
+    const monthStart = dayOfMonth(day) === 1;
+    cells.push(el("div", { class: "cell " + kind },
+      el("span", { class: "dow", text: monthStart ? monthShort(day) : weekday(day) }),
+      el("span", { class: "dom", text: dayOfMonth(day) }),
+      el("span", { class: "block" })));
+  }
+  if (cells.length > 0 && cells.length <= 21) nodes.push(el("div", { class: "strip", "aria-hidden": "true" }, cells));
+
+  nodes.push(el("dl", { class: "change" },
+    el("dt", { text: "Now" }), el("dd", { text: span(oldArrival, oldDeparture) + ", " + nightsText(oldDeparture - oldArrival) }),
+    el("dt", { text: "After" }), el("dd", { text: span(newArrival, newDeparture) + ", " + nightsText(newDeparture - newArrival) })));
+
+  const effect = [];
+  if (added.length) effect.push("Adds the " + (added.length === 1 ? "night" : "nights") + " of " + listDays(added) + ".");
+  if (removed.length) effect.push("Takes away the " + (removed.length === 1 ? "night" : "nights") + " of " + listDays(removed) + ".");
+  if (effect.length && added.length + removed.length <= 6) nodes.push(el("p", { class: "effect", text: effect.join(" ") }));
+
+  if (!preview.can_apply) {
+    nodes.push(el("p", { class: "cannot", text: whyNot(booking.room, conflicts) || preview.summary || "This change cannot be made." }));
+    return nodes;
+  }
+
+  if (Array.isArray(preview.warnings) && preview.warnings.length) {
+    nodes.push(el("ul", { class: "warnings" }, preview.warnings.map((warning) => el("li", { text: warning }))));
+  }
+
+  nodes.push(confirmation({
+    expiresAt: preview.expires_at,
+    tool: "update_booking_dates",
+    args: {
+      booking_id: booking.booking_id,
+      new_arrival: preview.new_arrival,
+      new_departure: preview.new_departure,
+      confirmation_token: preview.confirmation_token,
+    },
+    onDone(result) {
+      const done = dataOf(result) || {};
+      const arrival = done.arrival || preview.new_arrival;
+      const departure = done.departure || preview.new_departure;
+      const nights = dayNumber(departure) - dayNumber(arrival);
+      tellAssistant("The person pressed Confirm change in the connector's view. Booking " + booking.booking_id + " now runs from " + arrival + " to " + departure + " (" + nightsText(nights) + "). The confirmation token for this change has been used.");
+      if (options.inChart && chart) {
+        // Draw the change in the chart from what Beds24 confirmed.
+        const shown = (chart.bookings || []).find((entry) => entry.booking_id === booking.booking_id);
+        if (shown) { shown.arrival = arrival; shown.departure = departure; shown.nights = nights; }
+        panelState = { node: el("div", { class: "card" }, doneLines("The stay is now " + span(dayNumber(arrival), dayNumber(departure)) + ", " + nightsText(nights) + ".")) };
+        renderChart(chart);
+        return null;
+      }
+      return "The stay is now " + span(dayNumber(arrival), dayNumber(departure)) + ", " + nightsText(nights) + ".";
+    },
+  }));
+  return nodes;
+}
+
+// whyNot says why a change of dates cannot be made. The reasons call for
+// different things to do next (pick other dates, or open the nights for sale
+// in Beds24), so each gets its own sentence.
+function whyNot(room, conflicts) {
+  const name = room || "The room";
+  const sentences = [
+    ["booked", (days) => name + " is booked by another guest on " + days + "."],
+    ["closed", (days) => name + " is not open for sale in the Beds24 calendar on " + days + ". Nobody is booked then; open the nights in Beds24 first."],
+    ["unavailable", (days) => "Beds24 does not show " + name + " as available on " + days + "."],
+    ["no_data", (days) => "Beds24 gave no availability for " + days + ". It reports from today on, so a booking cannot be moved onto nights that have passed."],
+  ];
+  const parts = [];
+  for (const [reason, sentence] of sentences) {
+    const days = [...conflicts].filter((entry) => entry[1] === reason).map((entry) => entry[0]);
+    if (days.length) parts.push(sentence(listDays(days)));
+  }
+  return parts.length ? "This change cannot be made. " + parts.join(" ") : "";
+}
+
+// A note, previewed by preview_booking_note.
+function renderNoteCard(preview) {
+  const booking = preview.booking;
+  const arrival = dayNumber(booking.arrival);
+  const departure = dayNumber(booking.departure);
+  const nodes = [
+    el("header", { class: "head" }, el("h1", { text: "Note for a booking" })),
+    el("p", { class: "who", text: [guestName(booking), placeText(booking), Number.isFinite(arrival) && Number.isFinite(departure) && span(arrival, departure)].filter(Boolean).join(", ") }),
+    el("blockquote", { class: "note", text: preview.note }),
+  ];
+  // When the booking already has notes, show how they will read together.
+  if (preview.notes_after && preview.notes_after !== preview.note) {
+    nodes.push(el("p", { class: "after-label", text: "The staff notes will then read:" }), el("pre", { class: "notes", text: preview.notes_after }));
+  }
+  nodes.push(confirmation({
+    expiresAt: preview.expires_at,
+    tool: "add_booking_note",
+    args: { booking_id: booking.booking_id, note: preview.note, confirmation_token: preview.confirmation_token },
+    onDone() {
+      tellAssistant("The person pressed Confirm change in the connector's view. The note was added to booking " + booking.booking_id + ". The confirmation token for this change has been used.");
+      return "The note is on booking " + booking.booking_id + ". Guests do not see staff notes.";
+    },
+  }));
+  show(el("section", { class: "card" }, nodes));
+}
+
+function doneLines(detail) {
+  return [el("p", { class: "done", text: "Change made in Beds24." }), detail && el("p", { text: detail })];
+}
+
+// confirmation builds the last part of a card: the button that makes the
+// previewed change, and what is shown once it has been pressed.
+//
+// The write tool gets exactly the values the preview returned, together with
+// its confirmation token. The connector works the change out again and makes
+// it only if the token fits (see spendConfirmation in write.go), so this page
+// cannot change anything that was not previewed.
+function confirmation(change) {
+  const box = el("div", { class: "confirmation" });
+  const expires = Date.parse(change.expiresAt || "");
+
+  function expired() {
+    box.replaceChildren(el("p", { class: "below", text: "This preview has expired. Nothing was changed. Ask for the change again to get a new one." }));
+  }
+  if (Number.isFinite(expires) && expires <= Date.now()) {
+    expired();
+    return box;
+  }
+
+  // The time is the one thing written the reader's own way: on their clock,
+  // with twelve or twenty-four hours as their device has it.
+  const until = Number.isFinite(expires)
+    ? "This preview is valid until " + new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(expires)) + "."
+    : "";
+  const note = el("span", { class: "quiet", text: until });
+  let timer = Number.isFinite(expires) ? setTimeout(expired, Math.min(expires - Date.now(), 2147483647)) : null;
+
+  if (!canCallTools()) {
+    // The app does not let a page call tools. Saying yes in the conversation
+    // does the same: the assistant holds the same token.
+    if (host.capabilities.message) {
+      const viaChat = el("button", { type: "button", class: "primary", text: "Confirm change" });
+      viaChat.addEventListener("click", (event) => {
+        if (!event.isTrusted) return;
+        viaChat.disabled = true;
+        bridge.request("ui/message", { role: "user", content: [{ type: "text", text: "Yes, make this change." }] }, 15000)
+          .then(() => box.replaceChildren(el("p", { class: "below", text: "Sent to the conversation." })))
+          .catch(() => box.replaceChildren(el("p", { class: "below", text: "To make this change, answer yes in the conversation." })));
+      });
+      box.append(el("div", { class: "actions" }, viaChat, note));
+    } else {
+      box.append(el("p", { class: "below", text: "To make this change, answer yes in the conversation. " + until }));
+    }
+    return box;
+  }
+
+  const button = el("button", { type: "button", class: "primary", text: "Confirm change" });
+  box.append(el("div", { class: "actions" }, button, note));
+  button.addEventListener("click", async (event) => {
+    // Only a real press counts, never a click made by a script.
+    if (!event.isTrusted || button.disabled) return;
+    button.disabled = true;
+    button.textContent = "Changing…";
+    clearTimeout(timer);
+    let result;
+    try {
+      result = await callTool(change.tool, change.args);
+    } catch (error) {
+      // No answer is not a no. The change may have been made.
+      box.replaceChildren(el("p", { class: "problem", text: error.timedOut
+        ? "No answer came back, so it is not known whether the change was made. Look at the booking before trying again."
+        : "The app did not make the change: " + error.message }));
+      return;
+    }
+    if (result.isError) {
+      box.replaceChildren(explainRefusal(result));
+      return;
+    }
+    const detail = change.onDone(result);
+    if (detail !== null) box.replaceChildren(...doneLines(detail).filter(Boolean));
+  });
+  return box;
+}
+
+// explainRefusal puts a refusal from the connector into words for a person.
+// The connector's own sentences are written for the assistant ("call the
+// preview tool again"); for the cases a person can run into here it also
+// sends a one-word reason, and that is what is looked at first.
+//
+// It returns the sentence as an element. "Already confirmed" is said calmly:
+// nothing went wrong, somebody was simply first.
+function explainRefusal(result) {
+  const reason = result && result._meta && result._meta["dev.sliproad/refusal"];
+  switch (reason) {
+    case "used": return el("p", { class: "below", text: "This change was already confirmed, so nothing more was changed." });
+    case "expired": return el("p", { class: "problem", text: "This preview has expired. Nothing was changed. Ask for the change again to get a new one." });
+    case "changed": return el("p", { class: "problem", text: "The booking has changed since this preview was made. Nothing was changed. Ask for the change again." });
+    case "read_only": return el("p", { class: "problem", text: "This connection is read-only: the Beds24 invite code it was made with does not allow changing bookings. Nothing was changed." });
+  }
+  return el("p", { class: "problem", text: textOf(result) || "The connector refused and gave no reason. Nothing was changed." });
+}
+
+// ---------------------------------------------------------------------------
+// From the app to the page
+// ---------------------------------------------------------------------------
+
+// The page is created for one tool call. First come the arguments the
+// assistant gave the tool, then the tool's result.
+let toolArguments = null;
+let resultArrived = false;
+let patience = null; // the timer that stops waiting for a result
+
+bridge.on("ui/notifications/tool-input", (params) => {
+  toolArguments = params.arguments || {};
+  if (resultArrived) return;
+  const period = periodOf(toolArguments);
+  if (period) show(el("p", { class: "quiet", text: "Loading bookings for " + span(period.first, period.last) + "…" }));
+});
+
+bridge.on("ui/notifications/tool-result", draw);
+
+bridge.on("ui/notifications/tool-cancelled", () => {
+  resultArrived = true;
+  clearTimeout(patience);
+  show(el("p", { class: "quiet", text: "The request was cancelled." }));
+});
+
+// periodOf reads the two nights of a show_bookings call from its arguments.
+function periodOf(args) {
+  const first = dayNumber(args && args.first_night);
+  const last = dayNumber(args && args.last_night);
+  return Number.isFinite(first) && Number.isFinite(last) && last >= first ? { first, last } : null;
+}
+
+// draw puts a tool result on the page. Which of the three tools it came from
+// is read from its shape.
+function draw(result) {
+  resultArrived = true;
+  clearTimeout(patience);
+  const data = dataOf(result);
+  if (result.isError || !data) {
+    show(el("p", { class: "problem", text: textOf(result) || "The connector returned nothing to show." }));
+    return;
+  }
+  if (Array.isArray(data.bookings) && data.first_night) {
+    selectedId = null;
+    panelState = null;
+    renderChart(data);
+  } else if (data.booking && data.new_arrival) {
+    renderDatesCard(data);
+  } else if (data.booking && typeof data.note === "string") {
+    renderNoteCard(data);
+  } else {
+    show(el("p", { class: "quiet", text: "There is nothing to draw for this result." }));
+  }
+}
+
+// stopWaiting is what the page shows when no result has come. That happens
+// when a conversation is opened again later and the app starts the page
+// without handing it the old result. Nothing is fetched without being asked:
+// a conversation can hold many charts, and each fetch is a request to Beds24.
+function stopWaiting() {
+  if (resultArrived) return;
+  const period = periodOf(toolArguments);
+  if (!period || !canCallTools()) {
+    show(el("p", { class: "quiet", text: "No result has arrived for this view. Ask again in the conversation to see it." }));
+    return;
+  }
+  const again = el("button", { type: "button", class: "secondary", text: "Load these bookings" });
+  again.addEventListener("click", async (event) => {
+    if (!event.isTrusted) return;
+    again.disabled = true;
+    again.textContent = "Loading…";
+    try {
+      draw(await callTool("show_bookings", toolArguments));
+    } catch (error) {
+      show(el("p", { class: "problem", text: "The bookings could not be loaded: " + error.message }));
+    }
+  });
+  show(el("p", { class: "quiet", text: "Bookings for " + span(period.first, period.last) + " are not loaded." }), el("div", { class: "actions" }, again));
+}
+
+bridge.on("ui/notifications/host-context-changed", applyContext);
+
+// The app asks before it removes the page. There is nothing to save.
+bridge.on("ui/resource-teardown", () => ({}));
+bridge.on("ping", () => ({}));
+
+// applyContext takes over what the app says about its looks: light or dark,
+// its colours and fonts, and how much room to leave at the edges.
+function applyContext(context) {
+  const root = document.documentElement;
+  if (context.theme === "light" || context.theme === "dark") {
+    root.setAttribute("data-theme", context.theme);
+    root.style.colorScheme = context.theme;
+  }
+  const styles = context.styles || {};
+  for (const [name, value] of Object.entries(styles.variables || {})) {
+    if (name.startsWith("--") && typeof value === "string") root.style.setProperty(name, value);
+  }
+  if (styles.css && typeof styles.css.fonts === "string" && !document.getElementById("host-fonts")) {
+    document.head.append(el("style", { id: "host-fonts", text: styles.css.fonts }));
+  }
+  const inset = context.safeAreaInsets;
+  if (inset) {
+    for (const side of ["top", "right", "bottom", "left"]) {
+      if (inset[side] > 0) document.body.style.setProperty("padding-" + side, "calc(14px + " + Number(inset[side]) + "px)");
+    }
+  }
+  // The app either gives the page a fixed height or lets it grow up to a
+  // limit. Past either, the page scrolls instead of being cut off.
+  const room = context.containerDimensions;
+  if (room && typeof room.height === "number") {
+    root.style.height = "100vh";
+    root.style.overflowY = "auto";
+  } else if (room && typeof room.maxHeight === "number" && room.maxHeight > 0) {
+    root.style.maxHeight = room.maxHeight + "px";
+    root.style.overflowY = "auto";
+  }
+}
+
+// reportSize tells the app how tall the page is whenever that changes, so
+// that the frame around it is neither cut off nor padded with empty space.
+function reportSize() {
+  let scheduled = false;
+  let lastWidth = 0;
+  let lastHeight = 0;
+  const measure = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      const html = document.documentElement;
+      const before = html.style.height;
+      html.style.height = "max-content";
+      const height = Math.ceil(html.getBoundingClientRect().height);
+      html.style.height = before;
+      const width = Math.ceil(window.innerWidth);
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      bridge.notify("ui/notifications/size-changed", { width, height });
+    });
+  };
+  measure();
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.documentElement);
+    observer.observe(document.body);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Starting up
+// ---------------------------------------------------------------------------
+
+(async function start() {
+  // Until the app says otherwise, follow the device's own light or dark.
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    document.documentElement.setAttribute("data-theme", "dark");
+  }
+  let hello;
+  try {
+    hello = await bridge.request("ui/initialize", {
+      appInfo: { name: "beds24-mcp-bookings-view", version: "1.0.0" },
+      appCapabilities: { availableDisplayModes: ["inline"] },
+      protocolVersion: "2026-01-26",
+    }, 20000);
+  } catch (_) {
+    show(el("p", { class: "quiet", text: "This page is shown by apps that display a connector's views. Opened by itself it has nothing to show." }));
+    return;
+  }
+  host.capabilities = hello.hostCapabilities || {};
+  applyContext(hello.hostContext || {});
+  bridge.notify("ui/notifications/initialized");
+  reportSize();
+  // A tool call takes a few seconds. After most of a minute, stop waiting.
+  patience = setTimeout(stopWaiting, 45000);
+})();
+</script>
+</body>
+</html>
