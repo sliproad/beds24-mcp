@@ -20,7 +20,9 @@ people in with OAuth.
 - [x] Read-only run of every reading tool against a real Beds24 trial account
 - [ ] Deployed
 - [ ] Connected from Claude and from ChatGPT
-- [ ] MCP App, and a plugin with skills
+- [x] A view inside the conversation (an MCP App), run in a real browser
+      against a stand-in for the app
+- [ ] A plugin with skills
 - [ ] Listed in the MCP registry
 
 ## Connect in four steps
@@ -85,6 +87,52 @@ Two things the preview tells the person, because Beds24 will not:
 - Beds24 does not recalculate the price when dates change.
 - Beds24 does not check availability when a booking is changed. The server
   checks it, and only moves a booking onto nights Beds24 shows as available.
+
+## The view inside the conversation
+
+Claude and ChatGPT can show a page that a connector supplies, inside the
+conversation. The extension to MCP that makes this possible is called
+[MCP Apps](https://github.com/modelcontextprotocol/ext-apps). This connector
+has one such page, and it draws two things.
+
+![A chart of one week's bookings by room and night. One stay is selected, and under it is the preview of one more night with a Confirm change button.](docs/view.png)
+
+**A chart of bookings**, for `show_bookings`: rooms down the side, nights
+across, one bar per stay. Pressing a stay shows its details and offers
+*Extend by one night*.
+
+**A confirmation card**, for the two preview tools: the change night by
+night, what it adds and takes away, the warnings, and a **Confirm change**
+button.
+
+Pressing the button makes the change, and the rules of the section above
+hold unchanged. The page cannot reach Beds24 or this server by itself. It
+asks the app to call the write tool with the values and the token from the
+preview, and the server checks that token exactly as it does for the
+assistant. What changes is who says yes: a person pressing a button, instead
+of an assistant reporting that the person agreed.
+
+That button is the whole confirmation: Claude runs a tool call that comes
+from a connector's own page without asking again. The page is built for
+that:
+
+- only a real press counts, never a click made by a script;
+- everything from a booking is put on the page as text, so a guest who
+  writes markup into a name gets it shown and nothing else;
+- the page is one file, compiled into the server, and loads nothing from
+  anywhere, so the frame it runs in is denied all network access;
+- a preview that has expired, or that the assistant has already acted on,
+  says so and changes nothing.
+
+The page takes the app's theme, colours and fonts when the app offers them,
+so one file serves Claude and ChatGPT, in light and in dark.
+
+An app that does not show views loses only the picture. Every tool still
+returns its whole result as data and as text, and a change is confirmed in
+the conversation as before.
+
+The page is `internal/tools/view.html`; `internal/tools/view.go` explains how
+it reaches an app.
 
 ## How sign-in works
 
@@ -173,6 +221,20 @@ Run them rarely. Together they make 24 requests to a real account, and a
 vendor's API is not a test bench: see [CLAUDE.md](CLAUDE.md) for the rule
 this project follows.
 
+One more test shows the view in a real browser and presses its buttons. It
+needs Chrome and Node.js and opens a local port, so it also runs only when
+asked for:
+
+```sh
+VIEW_BROWSER=1 go test ./internal/app -run TestViewInABrowser -v
+```
+
+The page it loads is the one the server hands out, and every tool call the
+page makes goes to the real server. Beds24 is the stand-in again, and Claude
+or ChatGPT is `internal/app/testdata/view-host.html`, a page that plays the
+app's part. Add `VIEW_SHOTS=some/folder` to keep a picture of every state;
+`docs/view.png` is one of them.
+
 ## Deploy to Fly.io
 
 The repository contains a `Dockerfile` and a `fly.toml` for one small machine
@@ -211,7 +273,7 @@ All settings are environment variables. `.env.example` explains each one.
 | `cmd/beds24-mcp` | The program: read settings, serve HTTP, stop cleanly |
 | `internal/app` | Puts the parts together; the end-to-end tests live here |
 | `internal/signin` | The OAuth sign-in: connect page, tokens, app registration |
-| `internal/tools` | The ten tools and what they tell the assistant |
+| `internal/tools` | The ten tools and what they tell the assistant, and the view |
 | `internal/accounts` | One connected Beds24 account: its tokens and its calls |
 | `internal/beds24` | A small client for the Beds24 API V2 |
 | `internal/confirm` | The confirmation token for the two-step writes |
@@ -246,6 +308,12 @@ surprise people:
 
 - One machine, one SQLite file. That is right for a demo and wrong for many
   users.
+- The view has been run in a browser against a stand-in for the app. Until
+  the "Connected from Claude and from ChatGPT" box above is ticked, it has
+  not been seen inside either of them.
+- The chart shows at most 50 bookings and 92 nights, and from it only one
+  change can be started: one more night. Any other change of dates is asked
+  for in the conversation.
 - A booking is only moved onto nights Beds24 shows as available. A night that
   is closed for sale is refused even if nobody is booked; open it in Beds24
   first, or make that change in Beds24.

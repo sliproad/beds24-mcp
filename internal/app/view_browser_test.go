@@ -138,6 +138,17 @@ func TestViewInABrowser(t *testing.T) {
 
 	scenes := []scene{
 		{
+			// One week, up to the preview and no further: nothing changes.
+			// The picture in the README is taken here.
+			Name:  "a week",
+			Query: map[string]string{"tool": "show_bookings", "args": arguments(map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-15"})},
+			Steps: []step{
+				{"wait": ".grid"}, {"snap": "chart"},
+				{"click": ".stay", "text": "Ana Horvat"}, {"wait": ".panel"},
+				{"click": "button.secondary", "text": "Extend by one night"}, {"wait": "button.primary"}, {"snap": "preview"}, {"shot": "00-a-week"},
+			},
+		},
+		{
 			// The whole path from the chart: pick a stay, ask for one more
 			// night, read the preview, confirm.
 			Name:  "chart",
@@ -339,6 +350,18 @@ func TestViewInABrowser(t *testing.T) {
 		t.Errorf("the chart has no stay for %s: %+v", guest, shot.Stays)
 		return "", "", ""
 	}
+
+	t.Run("a stay that runs past the period meets the edge of the chart", func(t *testing.T) {
+		week := report.Scenes["a week"].Snaps["chart"]
+		wantEqual(t, "number of nights across", len(week.Days), 7)
+		// Marko arrives on the last night shown and stays on.
+		column, _, classes := stay(week, "Marko Babić")
+		wantEqual(t, "Marko's nights in the period", column, "8 / span 1")
+		wantContains(t, classes, "runs-on")
+		// Looking at a preview changes nothing.
+		wantContains(t, report.Scenes["a week"].Snaps["preview"].Text, "Confirm change")
+		wantEqual(t, "tool calls from the page", len(sent("a week", "tools/call")), 1)
+	})
 
 	t.Run("the chart", func(t *testing.T) {
 		chart := report.Scenes["chart"].Snaps["chart"]
