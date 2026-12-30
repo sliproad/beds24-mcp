@@ -125,7 +125,7 @@ the connector reads:
 | `id` | number | Property id |
 | `name` | string | |
 | `propertyType` | string | For example `hotel` |
-| `currency` | string | For example `EUR` |
+| `currency` | string | For example `USD` |
 | `city`, `country` | string | Country as a two-letter code |
 | `checkInStart`, `checkInEnd`, `checkOutEnd` | string | `HH:MM` |
 | `roomTypes[].id` | number | Room type id; this is the `roomId` of a booking |
@@ -273,7 +273,7 @@ creates a property; with one it changes that property. `roomTypes` inside an
 item works the same way for room types.
 
 ```json
-[ { "id": 11, "name": "Villa Jadran",
+[ { "id": 11, "name": "Harbor House",
     "roomTypes": [ { "id": 111, "name": "Sea view apartment", "qty": 1, "maxPeople": 4 },
                    { "name": "Double room", "roomType": "double", "qty": 2, "maxPeople": 2 } ] } ]
 ```
@@ -302,8 +302,8 @@ and `departure` are required.
 
 ```json
 [ { "roomId": 111, "status": "confirmed", "arrival": "2027-01-10", "departure": "2027-01-14",
-    "numAdult": 2, "numChild": 0, "firstName": "Ana", "lastName": "Horvat",
-    "arrivalTime": "22:00", "comments": "We land late.", "price": 480 } ]
+    "numAdult": 2, "numChild": 0, "firstName": "Emma", "lastName": "Smith",
+    "arrivalTime": "10:00 PM", "comments": "We land late.", "price": 480 } ]
 ```
 
 Not known: whether an arrival date in the past is accepted (the program

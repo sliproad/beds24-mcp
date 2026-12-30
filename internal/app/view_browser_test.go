@@ -52,11 +52,11 @@ func TestViewInABrowser(t *testing.T) {
 
 	// --- the connector, with a few more stays than the other tests use -------
 	h := newHarness(t)
-	// Tea is on request, which the chart draws as an outline. She arrives in
-	// the garden studio the day after Lena leaves.
-	tea := h.fake.AddBooking(ownerA, beds24test.Booking{
+	// Hannah is on request, which the chart draws as an outline. She arrives in
+	// the garden studio the day after Olivia leaves.
+	hannah := h.fake.AddBooking(ownerA, beds24test.Booking{
 		RoomID: 112, Arrival: "2027-01-13", Departure: "2027-01-16", Status: "request",
-		FirstName: "Tea", LastName: "Kovač", Adults: 2, Children: 1,
+		FirstName: "Hannah", LastName: "Reed", Adults: 2, Children: 1,
 	})
 	// A guest who tries to put markup and a script on the page by way of a
 	// name. The page must show the characters and do nothing else.
@@ -144,7 +144,7 @@ func TestViewInABrowser(t *testing.T) {
 			Query: map[string]string{"tool": "show_bookings", "args": arguments(map[string]any{"first_night": "2027-01-09", "last_night": "2027-01-15"})},
 			Steps: []step{
 				{"wait": ".grid"}, {"snap": "chart"},
-				{"click": ".stay", "text": "Ana Horvat"}, {"wait": ".panel"},
+				{"click": ".stay", "text": "Emma Smith"}, {"wait": ".panel"},
 				{"click": "button.secondary", "text": "Extend by one night"}, {"wait": "button.primary"}, {"snap": "preview"}, {"shot": "00-a-week"},
 			},
 		},
@@ -155,7 +155,7 @@ func TestViewInABrowser(t *testing.T) {
 			Query: map[string]string{"tool": "show_bookings", "args": week},
 			Steps: []step{
 				{"wait": ".grid"}, {"snap": "chart"}, {"shot": "01-chart"},
-				{"click": ".stay", "text": "Ana Horvat"}, {"wait": ".panel"}, {"snap": "panel"}, {"shot": "02-stay-selected"},
+				{"click": ".stay", "text": "Emma Smith"}, {"wait": ".panel"}, {"snap": "panel"}, {"shot": "02-stay-selected"},
 				{"click": "button.secondary", "text": "Extend by one night"}, {"wait": "button.primary"}, {"snap": "preview"}, {"shot": "03-preview-in-chart"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "Change made in Beds24."}, {"snap": "done"}, {"shot": "04-changed-in-chart"},
 			},
@@ -163,7 +163,7 @@ func TestViewInABrowser(t *testing.T) {
 		{
 			// The assistant previewed a change of dates; the person confirms.
 			Name:  "dates card",
-			Query: map[string]string{"tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": h.marko, "new_arrival": "2027-01-16", "new_departure": "2027-01-20"})},
+			Query: map[string]string{"tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": h.noah, "new_arrival": "2027-01-16", "new_departure": "2027-01-20"})},
 			Steps: []step{
 				{"wait": "button.primary"}, {"snap": "card"}, {"shot": "05-dates-card"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "Change made in Beds24."}, {"snap": "done"}, {"shot": "06-dates-changed"},
@@ -171,22 +171,22 @@ func TestViewInABrowser(t *testing.T) {
 		},
 		{
 			Name:  "note card",
-			Query: map[string]string{"tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": h.lena, "note": "Late arrival, around 22:00.\nKey is in the lockbox."})},
+			Query: map[string]string{"tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": h.olivia, "note": "Late arrival, around 10 PM.\nKey is in the lockbox."})},
 			Steps: []step{
 				{"wait": "button.primary"}, {"snap": "card"}, {"shot": "07-note-card"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "Change made in Beds24."}, {"snap": "done"}, {"shot": "08-note-added"},
 			},
 		},
 		{
-			// Lena cannot stay on: Tea has the studio from the 13th.
+			// Olivia cannot stay on: Hannah has the studio from the 13th.
 			Name:  "a change that cannot be made",
-			Query: map[string]string{"tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": h.lena, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"})},
+			Query: map[string]string{"tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": h.olivia, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"})},
 			Steps: []step{{"wait": ".cannot"}, {"snap": "card"}, {"shot": "09-cannot"}},
 		},
 		{
 			// The assistant made the change before the person pressed the button.
 			Name:  "already confirmed elsewhere",
-			Query: map[string]string{"spend": "1", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Asked for a cot."})},
+			Query: map[string]string{"spend": "1", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": hannah, "note": "Asked for a cot."})},
 			Steps: []step{
 				{"wait": "button.primary"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "already confirmed"}, {"snap": "refused"}, {"shot": "10-already-confirmed"},
@@ -194,13 +194,13 @@ func TestViewInABrowser(t *testing.T) {
 		},
 		{
 			Name:  "a preview that has expired",
-			Query: map[string]string{"expire": "1", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
+			Query: map[string]string{"expire": "1", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": hannah, "note": "Vegetarian breakfast."})},
 			Steps: []step{{"waitText": "This preview has expired."}, {"snap": "card"}, {"shot": "11-expired"}},
 		},
 		{
 			// An app that does not pass a page's tool calls on, and says so.
 			Name:  "an app that calls no tools for a page",
-			Query: map[string]string{"caps": "none", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
+			Query: map[string]string{"caps": "none", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": hannah, "note": "Vegetarian breakfast."})},
 			Steps: []step{
 				{"wait": "button.primary"}, {"snap": "card"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "answer yes in the conversation"}, {"snap": "refused"}, {"shot": "12-app-calls-no-tools"},
@@ -209,7 +209,7 @@ func TestViewInABrowser(t *testing.T) {
 		{
 			// An app that tries and fails. Nobody knows how far the call got.
 			Name:  "an app that fails on the way",
-			Query: map[string]string{"caps": "broken", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": tea, "note": "Vegetarian breakfast."})},
+			Query: map[string]string{"caps": "broken", "tool": "preview_booking_note", "args": arguments(map[string]any{"booking_id": hannah, "note": "Vegetarian breakfast."})},
 			Steps: []step{
 				{"wait": "button.primary"},
 				{"click": "button.primary", "text": "Confirm change"}, {"waitText": "it is not known whether the change was made"}, {"snap": "refused"},
@@ -246,12 +246,12 @@ func TestViewInABrowser(t *testing.T) {
 		{
 			Name: "dark", Dark: true,
 			Query: map[string]string{"theme": "dark", "tool": "show_bookings", "args": week},
-			Steps: append(slices.Clone(chartOnly), step{"click": ".stay", "text": "Tea"}, step{"wait": ".panel"}, step{"shot": "15-dark"}),
+			Steps: append(slices.Clone(chartOnly), step{"click": ".stay", "text": "Hannah"}, step{"wait": ".panel"}, step{"shot": "15-dark"}),
 		},
 		{
 			Name: "a phone", Viewport: 400,
 			Query: map[string]string{"width": "352", "tool": "show_bookings", "args": week},
-			Steps: append(slices.Clone(chartOnly), step{"click": ".stay", "text": "Ana"}, step{"wait": ".panel"}, step{"shot": "16-phone"}),
+			Steps: append(slices.Clone(chartOnly), step{"click": ".stay", "text": "Emma"}, step{"wait": ".panel"}, step{"shot": "16-phone"}),
 		},
 		{
 			// The app's own colours and font, light and dark.
@@ -261,7 +261,7 @@ func TestViewInABrowser(t *testing.T) {
 		},
 		{
 			Name: "an app's colours, dark", Dark: true,
-			Query: map[string]string{"styles": "1", "theme": "dark", "tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": tea, "new_arrival": "2027-01-12", "new_departure": "2027-01-15"})},
+			Query: map[string]string{"styles": "1", "theme": "dark", "tool": "preview_booking_dates_change", "args": arguments(map[string]any{"booking_id": hannah, "new_arrival": "2027-01-12", "new_departure": "2027-01-15"})},
 			Steps: []step{{"wait": "button.primary"}, {"snap": "card"}, {"shot": "18-app-colours-dark"}},
 		},
 	}
@@ -358,9 +358,9 @@ func TestViewInABrowser(t *testing.T) {
 	t.Run("a stay that runs past the period meets the edge of the chart", func(t *testing.T) {
 		week := report.Scenes["a week"].Snaps["chart"]
 		wantEqual(t, "number of nights across", len(week.Days), 7)
-		// Marko arrives on the last night shown and stays on.
-		column, _, classes := stay(week, "Marko Babić")
-		wantEqual(t, "Marko's nights in the period", column, "8 / span 1")
+		// Noah arrives on the last night shown and stays on.
+		column, _, classes := stay(week, "Noah Turner")
+		wantEqual(t, "Noah's nights in the period", column, "8 / span 1")
 		wantContains(t, classes, "runs-on")
 		// Looking at a preview changes nothing.
 		wantContains(t, report.Scenes["a week"].Snaps["preview"].Text, "Confirm change")
@@ -369,22 +369,22 @@ func TestViewInABrowser(t *testing.T) {
 
 	t.Run("the chart", func(t *testing.T) {
 		chart := report.Scenes["chart"].Snaps["chart"]
-		wantContains(t, chart.Text, "Villa Jadran")
+		wantContains(t, chart.Text, "Harbor House")
 		wantContains(t, chart.Text, "9–18 January 2027")
 		wantEqual(t, "rooms, in Beds24's order", strings.Join(chart.Rooms, "; "), "Sea view apartment; Garden studio")
 		wantEqual(t, "number of nights across", len(chart.Days), 10)
 		wantEqual(t, "first night", chart.Days[0], "Sat 9")
 		// Column 1 is the room's name, so the night of the 9th is column 2.
-		// Ana has the 10th to the 13th: four nights from column 3.
-		column, row, _ := stay(chart, "Ana Horvat")
-		wantEqual(t, "Ana's nights", column, "3 / span 4")
-		wantEqual(t, "Ana's row", row, "2")
-		// Marko follows on the 15th, in the same room and so the same row.
-		column, row, _ = stay(chart, "Marko Babić")
-		wantEqual(t, "Marko's nights", column, "8 / span 3")
-		wantEqual(t, "Marko's row", row, "2")
-		// Tea is on request: drawn as an outline.
-		_, _, classes := stay(chart, "Tea Kovač")
+		// Emma has the 10th to the 13th: four nights from column 3.
+		column, row, _ := stay(chart, "Emma Smith")
+		wantEqual(t, "Emma's nights", column, "3 / span 4")
+		wantEqual(t, "Emma's row", row, "2")
+		// Noah follows on the 15th, in the same room and so the same row.
+		column, row, _ = stay(chart, "Noah Turner")
+		wantEqual(t, "Noah's nights", column, "8 / span 3")
+		wantEqual(t, "Noah's row", row, "2")
+		// Hannah is on request: drawn as an outline.
+		_, _, classes := stay(chart, "Hannah Reed")
 		wantContains(t, classes, "request")
 		// A name is text. The guest who wrote markup into it is shown with
 		// every character, and nothing in it took effect.
@@ -398,7 +398,7 @@ func TestViewInABrowser(t *testing.T) {
 
 	t.Run("one more night, from the chart", func(t *testing.T) {
 		panel := report.Scenes["chart"].Snaps["panel"]
-		wantContains(t, panel.Text, "Sea view apartment at Villa Jadran")
+		wantContains(t, panel.Text, "Sea view apartment at Harbor House")
 		wantContains(t, panel.Text, "10–14 January 2027, 4 nights, 2 adults")
 		wantContains(t, panel.Text, "Confirmed. Booked directly.")
 		wantEqual(t, "buttons under the selected stay", strings.Join(panel.Buttons[len(panel.Buttons)-1:], ""), "Extend by one night")
@@ -406,25 +406,25 @@ func TestViewInABrowser(t *testing.T) {
 		// must come out of that on the stay that was pressed, and after the
 		// next press inside the panel, where the preview has appeared.
 		wantContains(t, panel.Focus, "stay")
-		wantContains(t, panel.Focus, "Ana Horvat")
+		wantContains(t, panel.Focus, "Emma Smith")
 		wantContains(t, report.Scenes["chart"].Snaps["preview"].Focus, "panel")
 
 		preview := report.Scenes["chart"].Snaps["preview"]
 		wantEqual(t, "the nights of the change", strings.Join(preview.Strip, ", "), "kept 10, kept 11, kept 12, kept 13, added 14")
 		wantContains(t, preview.Text, "10–15 January 2027, 5 nights")
 		wantContains(t, preview.Text, "Adds the night of 14 January.")
-		wantContains(t, preview.Text, "The price stays at 480.00 EUR.")
+		wantContains(t, preview.Text, "The price stays at 480.00 USD.")
 		wantContains(t, preview.Text, "This preview is valid until")
 
 		done := report.Scenes["chart"].Snaps["done"]
 		wantContains(t, done.Text, "Change made in Beds24.")
 		wantContains(t, done.Text, "The stay is now 10–15 January 2027, 5 nights.")
 		// The bar in the chart has grown by the night of the 14th.
-		column, _, _ := stay(done, "Ana Horvat")
-		wantEqual(t, "Ana's nights afterwards", column, "3 / span 5")
+		column, _, _ := stay(done, "Emma Smith")
+		wantEqual(t, "Emma's nights afterwards", column, "3 / span 5")
 		// And the booking really changed, once.
-		ana, _ := h.fake.Booking(ownerA, h.ana)
-		wantEqual(t, "Ana's departure in Beds24", ana.Departure, "2027-01-15")
+		emma, _ := h.fake.Booking(ownerA, h.emma)
+		wantEqual(t, "Emma's departure in Beds24", emma.Departure, "2027-01-15")
 		// The assistant is told, so that its next answer is not out of date.
 		told := strings.Join(sent("chart", "ui/update-model-context"), "\n")
 		wantContains(t, told, "now runs from 2027-01-10 to 2027-01-15 (5 nights)")
@@ -433,21 +433,21 @@ func TestViewInABrowser(t *testing.T) {
 	t.Run("a change of dates the assistant previewed", func(t *testing.T) {
 		card := report.Scenes["dates card"].Snaps["card"]
 		wantContains(t, card.Text, "Change of dates")
-		wantContains(t, card.Text, "Marko Babić, Sea view apartment at Villa Jadran")
+		wantContains(t, card.Text, "Noah Turner, Sea view apartment at Harbor House")
 		wantEqual(t, "the nights of the change", strings.Join(card.Strip, ", "), "removed 15, kept 16, kept 17, added 18, added 19")
 		wantContains(t, card.Text, "Adds the nights of 18 and 19 January. Takes away the night of 15 January.")
 		wantEqual(t, "buttons", strings.Join(card.Buttons, "; "), "Confirm change")
-		marko, _ := h.fake.Booking(ownerA, h.marko)
-		wantEqual(t, "Marko's arrival in Beds24", marko.Arrival, "2027-01-16")
-		wantEqual(t, "Marko's departure in Beds24", marko.Departure, "2027-01-20")
+		noah, _ := h.fake.Booking(ownerA, h.noah)
+		wantEqual(t, "Noah's arrival in Beds24", noah.Arrival, "2027-01-16")
+		wantEqual(t, "Noah's departure in Beds24", noah.Departure, "2027-01-20")
 		wantContains(t, report.Scenes["dates card"].Snaps["done"].Text, "The stay is now 16–20 January 2027, 4 nights.")
 	})
 
 	t.Run("a note the assistant previewed", func(t *testing.T) {
 		card := report.Scenes["note card"].Snaps["card"]
-		wantContains(t, card.Text, "Late arrival, around 22:00.\nKey is in the lockbox.")
-		lena, _ := h.fake.Booking(ownerA, h.lena)
-		wantEqual(t, "Lena's notes in Beds24", lena.Notes, "Late arrival, around 22:00.\nKey is in the lockbox.")
+		wantContains(t, card.Text, "Late arrival, around 10 PM.\nKey is in the lockbox.")
+		olivia, _ := h.fake.Booking(ownerA, h.olivia)
+		wantEqual(t, "Olivia's notes in Beds24", olivia.Notes, "Late arrival, around 10 PM.\nKey is in the lockbox.")
 		wantContains(t, report.Scenes["note card"].Snaps["done"].Text, "Guests do not see staff notes.")
 	})
 
@@ -457,15 +457,15 @@ func TestViewInABrowser(t *testing.T) {
 		wantContains(t, card.Text, "This change cannot be made. Garden studio is booked by another guest on 13 and 14 January.")
 		wantEqual(t, "the nights of the change", strings.Join(card.Strip, ", "), "kept 10, kept 11, added 12, blocked 13, blocked 14")
 		wantEqual(t, "number of buttons", len(card.Buttons), 0)
-		lena, _ := h.fake.Booking(ownerA, h.lena)
-		wantEqual(t, "Lena's departure in Beds24", lena.Departure, "2027-01-12")
+		olivia, _ := h.fake.Booking(ownerA, h.olivia)
+		wantEqual(t, "Olivia's departure in Beds24", olivia.Departure, "2027-01-12")
 	})
 
 	t.Run("a change the assistant already made is not made twice", func(t *testing.T) {
 		refused := report.Scenes["already confirmed elsewhere"].Snaps["refused"]
 		wantContains(t, refused.Text, "This change was already confirmed, so nothing more was changed.")
-		teaNow, _ := h.fake.Booking(ownerA, tea)
-		wantEqual(t, "Tea's notes in Beds24", teaNow.Notes, "Asked for a cot.")
+		teaNow, _ := h.fake.Booking(ownerA, hannah)
+		wantEqual(t, "Hannah's notes in Beds24", teaNow.Notes, "Asked for a cot.")
 	})
 
 	t.Run("an expired preview offers no button", func(t *testing.T) {
@@ -498,8 +498,8 @@ func TestViewInABrowser(t *testing.T) {
 			}
 		}
 		// Neither of the two scenes added the note.
-		teaNow, _ := h.fake.Booking(ownerA, tea)
-		wantEqual(t, "Tea's notes in Beds24", teaNow.Notes, "Asked for a cot.")
+		teaNow, _ := h.fake.Booking(ownerA, hannah)
+		wantEqual(t, "Hannah's notes in Beds24", teaNow.Notes, "Asked for a cot.")
 	})
 
 	t.Run("a view without a result asks before it fetches", func(t *testing.T) {
@@ -508,7 +508,7 @@ func TestViewInABrowser(t *testing.T) {
 		wantEqual(t, "buttons", strings.Join(again.Snaps["asked"].Buttons, "; "), "Load these bookings")
 		// Exactly one fetch, and only after the press.
 		wantEqual(t, "tool calls from the page", len(sent("opened again without a result", "tools/call")), 1)
-		wantContains(t, again.Snaps["chart"].Text, "Villa Jadran")
+		wantContains(t, again.Snaps["chart"].Text, "Harbor House")
 	})
 
 	t.Run("edges", func(t *testing.T) {
@@ -549,7 +549,7 @@ func TestViewInABrowser(t *testing.T) {
 	})
 
 	// Across all scenes the stand-in recorded exactly the writes a person
-	// confirmed: Ana's night, Marko's dates, Lena's note, and Tea's note
+	// confirmed: Emma's night, Noah's dates, Olivia's note, and Hannah's note
 	// (made by the "assistant" in the scene where the person came second).
 	wantEqual(t, "writes to Beds24", h.fake.Writes(), 4)
 }

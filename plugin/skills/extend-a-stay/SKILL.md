@@ -1,6 +1,6 @@
 ---
 name: extend-a-stay
-description: Extends or shortens a guest's stay in a Beds24 account, safely. It finds the booking, works out the new dates, previews the change with an availability check, shows the person exactly what will change, and makes the change only after they confirm. Use it when someone wants a guest to stay longer or leave earlier, asks to add a night, extend a booking, move a check-out or change the dates of a reservation, for example "extend the Horvat stay by one night".
+description: Extends or shortens a guest's stay in a Beds24 account, safely. It finds the booking, works out the new dates, previews the change with an availability check, shows the person exactly what will change, and makes the change only after they confirm. Use it when someone wants a guest to stay longer or leave earlier, asks to add a night, extend a booking, move a check-out or change the dates of a reservation, for example "extend the Smith stay by one night".
 license: MIT
 ---
 

@@ -28,7 +28,7 @@ func setup(t *testing.T) (*beds24test.Fake, *beds24.Client, beds24.TokenSet) {
 	now := func() time.Time { return time.Date(2027, 1, 9, 8, 0, 0, 0, time.UTC) }
 	fake := beds24test.New(now)
 	fake.AddAccount(owner, beds24test.Property{
-		ID: 11, Name: "Villa Jadran", Type: "apartment", City: "Split", Country: "HR", Currency: "EUR",
+		ID: 11, Name: "Harbor House", Type: "apartment", City: "Portland", Country: "US", Currency: "USD",
 		Rooms: []beds24test.Room{{ID: 111, Name: "Sea view apartment", Type: "apartment", Units: 1, MaxGuests: 4}},
 	})
 	client := beds24.New("https://api.beds24.test/v2/", fake.HTTPClient(), "beds24-mcp-test")
@@ -96,7 +96,7 @@ func TestProperties(t *testing.T) {
 		t.Fatalf("got %d properties, want 1", len(properties))
 	}
 	p := properties[0]
-	if p.ID != 11 || p.Name != "Villa Jadran" || p.Currency != "EUR" || p.CheckInStart != "16:00" || p.CheckOutEnd != "10:00" {
+	if p.ID != 11 || p.Name != "Harbor House" || p.Currency != "USD" || p.CheckInStart != "16:00" || p.CheckOutEnd != "10:00" {
 		t.Errorf("property = %+v", p)
 	}
 	// Rooms are only sent when asked for; the client must ask.
@@ -208,8 +208,8 @@ func TestListWithoutDatesLeavesOutGuestsInTheHouse(t *testing.T) {
 
 func TestBookingsFilters(t *testing.T) {
 	fake, client, tokens := setup(t)
-	ana := fake.AddBooking(owner, beds24test.Booking{RoomID: 111, Arrival: date(10), Departure: date(14), FirstName: "Ana", LastName: "Horvat"})
-	fake.AddBooking(owner, beds24test.Booking{RoomID: 111, Arrival: date(15), Departure: date(18), FirstName: "Marko", LastName: "Babić"})
+	emma := fake.AddBooking(owner, beds24test.Booking{RoomID: 111, Arrival: date(10), Departure: date(14), FirstName: "Emma", LastName: "Smith"})
+	fake.AddBooking(owner, beds24test.Booking{RoomID: 111, Arrival: date(15), Departure: date(18), FirstName: "Noah", LastName: "Muñoz"})
 	fake.AddBooking(owner, beds24test.Booking{RoomID: 111, Arrival: date(20), Departure: date(22), FirstName: "Iva", LastName: "Kos", Status: "cancelled"})
 
 	count := func(q beds24.BookingQuery) int {
@@ -225,8 +225,8 @@ func TestBookingsFilters(t *testing.T) {
 		want  int
 	}{
 		"no filter leaves out cancelled bookings": {beds24.BookingQuery{}, 2},
-		"by id":                                 {beds24.BookingQuery{IDs: []int64{ana}}, 1},
-		"by guest name with a non-ASCII letter": {beds24.BookingQuery{Search: "Babić"}, 1},
+		"by id":                                 {beds24.BookingQuery{IDs: []int64{emma}}, 1},
+		"by guest name with a non-ASCII letter": {beds24.BookingQuery{Search: "Muñoz"}, 1},
 		"arrival on a day":                      {beds24.BookingQuery{Arrival: date(15)}, 1},
 		"arrival in a range":                    {beds24.BookingQuery{ArrivalFrom: date(10), ArrivalTo: date(15)}, 2},
 		"departure on a day":                    {beds24.BookingQuery{Departure: date(14)}, 1},
@@ -441,14 +441,14 @@ func TestErrorsAreUsefulAndSafeToLog(t *testing.T) {
 		// Beds24. Neither message may carry the token or the name.
 		fake.Intercept = func(*http.Request) *http.Response { return nil }
 		broken := beds24.New("https://api.beds24.test/v2", &http.Client{Transport: failingTransport{}}, "test")
-		_, _, _, transportErr := broken.Bookings(ctx, tokens.Token, beds24.BookingQuery{Search: "Horvat"}, 10)
-		_, _, _, rejectedErr := client.Bookings(ctx, "secret-token-value", beds24.BookingQuery{Search: "Horvat"}, 10)
+		_, _, _, transportErr := broken.Bookings(ctx, tokens.Token, beds24.BookingQuery{Search: "Smith"}, 10)
+		_, _, _, rejectedErr := client.Bookings(ctx, "secret-token-value", beds24.BookingQuery{Search: "Smith"}, 10)
 		for name, err := range map[string]error{"connection failure": transportErr, "rejected token": rejectedErr} {
 			if err == nil {
 				t.Errorf("%s: no error", name)
 				continue
 			}
-			for _, secret := range []string{tokens.Token, "secret-token-value", "Horvat"} {
+			for _, secret := range []string{tokens.Token, "secret-token-value", "Smith"} {
 				if strings.Contains(err.Error(), secret) {
 					t.Errorf("%s: the error text contains %q: %v", name, secret, err)
 				}
@@ -462,7 +462,7 @@ func TestRequestsCarryWhatBeds24Expects(t *testing.T) {
 	var seen *http.Request
 	fake.Intercept = func(r *http.Request) *http.Response { seen = r; return nil }
 
-	if _, _, _, err := client.Bookings(ctx, tokens.Token, beds24.BookingQuery{PropertyIDs: []int64{11, 12}, Search: "Ana Horvat"}, 10); err != nil {
+	if _, _, _, err := client.Bookings(ctx, tokens.Token, beds24.BookingQuery{PropertyIDs: []int64{11, 12}, Search: "Emma Smith"}, 10); err != nil {
 		t.Fatal(err)
 	}
 	if got := seen.Header.Get("token"); got != tokens.Token {
@@ -476,7 +476,7 @@ func TestRequestsCarryWhatBeds24Expects(t *testing.T) {
 		t.Error("the token is in the URL")
 	}
 	// A list is sent as a repeated parameter, and text is escaped.
-	if got := seen.URL.RawQuery; got != "propertyId=11&propertyId=12&searchString=Ana+Horvat" {
+	if got := seen.URL.RawQuery; got != "propertyId=11&propertyId=12&searchString=Emma+Smith" {
 		t.Errorf("query = %q", got)
 	}
 	// A trailing slash on the configured address does not double up.

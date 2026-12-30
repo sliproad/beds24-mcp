@@ -458,7 +458,7 @@ func (t *toolset) searchBookings(ctx context.Context, session *accounts.Session,
 
 	// With no date at all, Beds24 itself would decide what to return, and
 	// its choice ("upcoming bookings") leaves out guests who have already
-	// arrived: asking for "the Horvat booking" on the second day of the stay
+	// arrived: asking for "the Smith booking" on the second day of the stay
 	// would find nothing. So the connector states the period itself: every
 	// stay that has not ended yet.
 	//

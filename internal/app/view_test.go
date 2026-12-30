@@ -212,7 +212,7 @@ func TestViewIsOfferedToApps(t *testing.T) {
 func TestRefusalsCarryAReasonForTheView(t *testing.T) {
 	const key = "dev.sliproad/refusal"
 	extend := func(h *harness) map[string]any {
-		return map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"}
+		return map[string]any{"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"}
 	}
 	commit := func(h *harness, s session) map[string]any {
 		arguments := extend(h)
@@ -225,8 +225,8 @@ func TestRefusalsCarryAReasonForTheView(t *testing.T) {
 		// assistant, which holds the same token, tries to add the note too.
 		h := newHarness(t)
 		s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)
-		preview := h.mustCall(s, "preview_booking_note", map[string]any{"booking_id": h.ana, "note": "Late arrival."})
-		arguments := map[string]any{"booking_id": h.ana, "note": "Late arrival.", "confirmation_token": preview["confirmation_token"]}
+		preview := h.mustCall(s, "preview_booking_note", map[string]any{"booking_id": h.emma, "note": "Late arrival."})
+		arguments := map[string]any{"booking_id": h.emma, "note": "Late arrival.", "confirmation_token": preview["confirmation_token"]}
 		h.mustCall(s, "add_booking_note", arguments)
 
 		again := h.callTool(s, "add_booking_note", arguments)
@@ -241,7 +241,7 @@ func TestRefusalsCarryAReasonForTheView(t *testing.T) {
 			t.Errorf("the second attempt was answered as if someone else had changed the booking: %s", text(again))
 		}
 		wantEqual(t, "writes to Beds24", h.fake.Writes(), 1)
-		after, _ := h.fake.Booking(ownerA, h.ana)
+		after, _ := h.fake.Booking(ownerA, h.emma)
 		wantEqual(t, "notes", after.Notes, "Late arrival.")
 	})
 
@@ -271,9 +271,9 @@ func TestRefusalsCarryAReasonForTheView(t *testing.T) {
 	t.Run("the booking changed after the preview", func(t *testing.T) {
 		h := newHarness(t)
 		s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)
-		preview := h.mustCall(s, "preview_booking_note", map[string]any{"booking_id": h.ana, "note": "Late arrival."})
-		h.fake.Edit(ownerA, h.ana, func(b *beds24test.Booking) { b.Notes = "Called at noon." })
-		stale := h.callTool(s, "add_booking_note", map[string]any{"booking_id": h.ana, "note": "Late arrival.", "confirmation_token": preview["confirmation_token"]})
+		preview := h.mustCall(s, "preview_booking_note", map[string]any{"booking_id": h.emma, "note": "Late arrival."})
+		h.fake.Edit(ownerA, h.emma, func(b *beds24test.Booking) { b.Notes = "Called at noon." })
+		stale := h.callTool(s, "add_booking_note", map[string]any{"booking_id": h.emma, "note": "Late arrival.", "confirmation_token": preview["confirmation_token"]})
 		wantEqual(t, "isError", stale.IsError, true)
 		wantEqual(t, "reason", stale.Meta[key], any("changed"))
 	})

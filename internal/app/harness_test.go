@@ -60,7 +60,7 @@ type harness struct {
 	documents map[string]string
 
 	// ids of the bookings created by newHarness, for use in tests.
-	ana, marko, lena, petra int64
+	emma, noah, olivia, chloe int64
 }
 
 // clock is a clock the tests can move forward.
@@ -94,37 +94,37 @@ func newHarness(t *testing.T) *harness {
 
 	// Account A: a house with two apartments.
 	h.fake.AddAccount(ownerA, beds24test.Property{
-		ID: 11, Name: "Villa Jadran", Type: "apartment", City: "Split", Country: "HR", Currency: "EUR",
+		ID: 11, Name: "Harbor House", Type: "apartment", City: "Portland", Country: "US", Currency: "USD",
 		Rooms: []beds24test.Room{
 			{ID: 111, Name: "Sea view apartment", Type: "apartment", Units: 1, MaxGuests: 4},
 			{ID: 112, Name: "Garden studio", Type: "studio", Units: 1, MaxGuests: 2},
 		},
 	})
-	// Ana stays 10-14 January; Marko follows on the 15th in the same
+	// Emma stays 10-14 January; Noah follows on the 15th in the same
 	// apartment. The night of the 14th is free between them.
-	h.ana = h.fake.AddBooking(ownerA, beds24test.Booking{
+	h.emma = h.fake.AddBooking(ownerA, beds24test.Booking{
 		RoomID: 111, Arrival: "2027-01-10", Departure: "2027-01-14",
-		FirstName: "Ana", LastName: "Horvat", Adults: 2, Price: 480,
-		Comments: "We land late, around 22:00.",
+		FirstName: "Emma", LastName: "Smith", Adults: 2, Price: 480,
+		Comments: "We land late, around 10 PM.",
 	})
-	h.marko = h.fake.AddBooking(ownerA, beds24test.Booking{
+	h.noah = h.fake.AddBooking(ownerA, beds24test.Booking{
 		RoomID: 111, Arrival: "2027-01-15", Departure: "2027-01-18",
-		FirstName: "Marko", LastName: "Babić", Adults: 2, Price: 360,
+		FirstName: "Noah", LastName: "Turner", Adults: 2, Price: 360,
 	})
-	h.lena = h.fake.AddBooking(ownerA, beds24test.Booking{
+	h.olivia = h.fake.AddBooking(ownerA, beds24test.Booking{
 		RoomID: 112, Arrival: "2027-01-10", Departure: "2027-01-12",
-		FirstName: "Lena", LastName: "Novak", Adults: 1, Price: 150,
+		FirstName: "Olivia", LastName: "Brown", Adults: 1, Price: 150,
 		Channel: "booking", APISource: "Booking.com",
 	})
 
 	// Account B: a small hotel that belongs to somebody else.
 	h.fake.AddAccount(ownerB, beds24test.Property{
-		ID: 22, Name: "Hotel Sava", Type: "hotel", City: "Zagreb", Country: "HR", Currency: "EUR",
+		ID: 22, Name: "Hotel Hudson", Type: "hotel", City: "Albany", Country: "US", Currency: "USD",
 		Rooms: []beds24test.Room{{ID: 221, Name: "Double room", Type: "double", Units: 2, MaxGuests: 2}},
 	})
-	h.petra = h.fake.AddBooking(ownerB, beds24test.Booking{
+	h.chloe = h.fake.AddBooking(ownerB, beds24test.Booking{
 		RoomID: 221, Arrival: "2027-01-10", Departure: "2027-01-13",
-		FirstName: "Petra", LastName: "Kralj", Adults: 2, Price: 270,
+		FirstName: "Chloe", LastName: "Young", Adults: 2, Price: 270,
 	})
 
 	application, err := app.New(app.Options{

@@ -148,7 +148,7 @@ that Claude follows when a request matches them.
 | Skill | Say something like | What Claude then does |
 | --- | --- | --- |
 | `morning-arrivals-check` | "Run the morning arrivals check." | Lists today's arrivals and departures, reads each arriving booking, and points out same-day turnovers, late arrivals and guests' requests. Reads only. |
-| `extend-a-stay` | "Extend the Horvat stay by one night." | Finds the booking, previews the new dates with an availability check, shows what will change and what will not (the price), and makes the change only after a yes. |
+| `extend-a-stay` | "Extend the Smith stay by one night." | Finds the booking, previews the new dates with an availability check, shows what will change and what will not (the price), and makes the change only after a yes. |
 
 The plugin names the demo's public address, so it works once the "Deployed"
 box above is ticked.
@@ -282,7 +282,7 @@ It asks for an invite code from the test account. Create that code with
 read and write ticked for `bookings`, `bookings-personal`,
 `bookings-financial`, `inventory` and `properties`. The program then
 
-1. names the account's property Villa Jadran and gives it three room types
+1. names the account's property Harbor House and gives it three room types
    (where the account already holds a booking of somebody's, it leaves that
    property as it is and makes its own beside it);
 2. opens the calendar for sale for 60 nights, with a price per room type;

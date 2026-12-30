@@ -40,7 +40,7 @@ func newAccount(t *testing.T) *beds24test.Fake {
 	fake := beds24test.New(func() time.Time { return day.Add(8 * time.Hour) })
 	fake.AllowSetup = true
 	fake.AddNewAccount(owner, beds24test.Property{
-		ID: 500, Name: "My property", Type: "hotel", Currency: "EUR",
+		ID: 500, Name: "My property", Type: "hotel", Currency: "USD",
 		Rooms: []beds24test.Room{{ID: 501, Name: "Room 1", Units: 1, MaxGuests: 2}},
 	})
 	return fake
@@ -83,8 +83,8 @@ func TestANewAccountIsFilled(t *testing.T) {
 		t.Fatalf("the account has %d properties, want 1", len(properties))
 	}
 	property := properties[0]
-	if property.ID != 500 || property.Name != "Villa Jadran" {
-		t.Errorf("property = %d %q, want the account's own property renamed to Villa Jadran", property.ID, property.Name)
+	if property.ID != 500 || property.Name != "Harbor House" {
+		t.Errorf("property = %d %q, want the account's own property renamed to Harbor House", property.ID, property.Name)
 	}
 	var rooms []string
 	for _, room := range property.Rooms {
@@ -113,24 +113,24 @@ func TestANewAccountIsFilled(t *testing.T) {
 		t.Fatalf("no booking for %s", lastName)
 		return beds24test.Booking{}
 	}
-	ana := find("Horvat")
-	if ana.Arrival != "2027-01-10" || ana.Departure != "2027-01-14" || ana.ArrivalTime != "22:00" || ana.Price != 480 || ana.Adults != 2 {
-		t.Errorf("Ana's booking = %+v", ana)
+	emma := find("Smith")
+	if emma.Arrival != "2027-01-10" || emma.Departure != "2027-01-14" || emma.ArrivalTime != "10:00 PM" || emma.Price != 480 || emma.Adults != 2 {
+		t.Errorf("Emma's booking = %+v", emma)
 	}
-	if !strings.Contains(ana.Comments, "late check-in") {
-		t.Errorf("Ana's comment was not passed on: %q", ana.Comments)
+	if !strings.Contains(emma.Comments, "late check-in") {
+		t.Errorf("Emma's comment was not passed on: %q", emma.Comments)
 	}
-	if tea := find("Kovač"); tea.Status != "request" || tea.Children != 1 {
-		t.Errorf("Tea's booking = %+v, want one on request with a child", tea)
+	if hannah := find("Reed"); hannah.Status != "request" || hannah.Children != 1 {
+		t.Errorf("Hannah's booking = %+v, want one on request with a child", hannah)
 	}
-	if mia := find("Vuković"); mia.Arrival != "2027-01-06" || mia.Departure != "2027-01-10" {
-		t.Errorf("Mia, who is already in the house, has %s to %s", mia.Arrival, mia.Departure)
+	if grace := find("Miller"); grace.Arrival != "2027-01-06" || grace.Departure != "2027-01-10" {
+		t.Errorf("Grace, who is already in the house, has %s to %s", grace.Arrival, grace.Departure)
 	}
 
 	// What it says, and what it cost.
 	for _, want := range []string{
 		"Connected to Beds24 account 3003.",
-		`renamed the property "My property" to "Villa Jadran"`,
+		`renamed the property "My property" to "Harbor House"`,
 		`renamed the room type "Room 1" to "Sea view apartment"`,
 		`added the room type "Double room"`,
 		"Calendar: open for sale for 60 nights, 2027-01-09 to 2027-03-09.",
@@ -172,7 +172,7 @@ func TestANewAccountIsFilled(t *testing.T) {
 		if len(fake.Properties(owner)) != 1 || len(fake.Properties(owner)[0].Rooms) != 3 {
 			t.Errorf("the second run changed the property: %+v", fake.Properties(owner))
 		}
-		for _, want := range []string{`Property: "Villa Jadran" is there with its 3 room types.`, "Bookings: 10 already there."} {
+		for _, want := range []string{`Property: "Harbor House" is there with its 3 room types.`, "Bookings: 10 already there."} {
 			if !strings.Contains(again.String(), want) {
 				t.Errorf("the output does not say %q:\n%s", want, again.String())
 			}
@@ -180,10 +180,10 @@ func TestANewAccountIsFilled(t *testing.T) {
 	})
 
 	t.Run("a later run puts back what was changed while trying things out", func(t *testing.T) {
-		// Somebody extended Ana's stay through the connector and added a
-		// note to Tea's booking.
-		fake.Edit(owner, ana.ID, func(b *beds24test.Booking) { b.Departure = "2027-01-15"; b.Notes = "Extended by one night." })
-		fake.Edit(owner, find("Kovač").ID, func(b *beds24test.Booking) { b.Notes = "Cot placed in the room." })
+		// Somebody extended Emma's stay through the connector and added a
+		// note to Hannah's booking.
+		fake.Edit(owner, emma.ID, func(b *beds24test.Booking) { b.Departure = "2027-01-15"; b.Notes = "Extended by one night." })
+		fake.Edit(owner, find("Reed").ID, func(b *beds24test.Booking) { b.Notes = "Cot placed in the room." })
 
 		var again bytes.Buffer
 		o := options(fake, &again)
@@ -195,14 +195,14 @@ func TestANewAccountIsFilled(t *testing.T) {
 		if report.Restored != 2 || report.Kept != 8 || report.Created != 0 {
 			t.Errorf("restored = %d, kept = %d, created = %d; want 2, 8, 0", report.Restored, report.Kept, report.Created)
 		}
-		back, _ := fake.Booking(owner, ana.ID)
+		back, _ := fake.Booking(owner, emma.ID)
 		if back.Departure != "2027-01-14" || back.Notes != "" {
-			t.Errorf("Ana's booking after the run: departure %s, notes %q", back.Departure, back.Notes)
+			t.Errorf("Emma's booking after the run: departure %s, notes %q", back.Departure, back.Notes)
 		}
 		if len(fake.Bookings(owner)) != 10 {
 			t.Errorf("the account has %d bookings; a changed booking must be put back, not made again", len(fake.Bookings(owner)))
 		}
-		if want := "Bookings: 2 put back as planned (Ana Horvat, Tea Kovač), 8 already there."; !strings.Contains(again.String(), want) {
+		if want := "Bookings: 2 put back as planned (Emma Smith, Hannah Reed), 8 already there."; !strings.Contains(again.String(), want) {
 			t.Errorf("the output does not say %q:\n%s", want, again.String())
 		}
 	})
@@ -230,10 +230,10 @@ func TestAnAccountWithoutAPropertyGetsOne(t *testing.T) {
 		t.Fatalf("Run: %v, problems %v\n%s", err, report.Problems, out.String())
 	}
 	properties := fake.Properties(owner)
-	if len(properties) != 1 || properties[0].Name != "Villa Jadran" || len(properties[0].Rooms) != 3 {
+	if len(properties) != 1 || properties[0].Name != "Harbor House" || len(properties[0].Rooms) != 3 {
 		t.Fatalf("properties = %+v", properties)
 	}
-	if properties[0].City != "Split" || properties[0].Currency != "EUR" {
+	if properties[0].City != "Portland" || properties[0].Currency != "USD" {
 		t.Errorf("the new property lost its details: %+v", properties[0])
 	}
 	if len(fake.Bookings(owner)) != 10 {
@@ -261,7 +261,7 @@ func TestWhatSomebodyElseMadeIsNotRenamed(t *testing.T) {
 	if properties[0].Name != "My property" || len(properties[0].Rooms) != 1 || properties[0].Rooms[0].Name != "Room 1" {
 		t.Errorf("the account's own property was changed: %+v", properties[0])
 	}
-	if properties[1].Name != "Villa Jadran" || len(properties[1].Rooms) != 3 {
+	if properties[1].Name != "Harbor House" || len(properties[1].Rooms) != 3 {
 		t.Errorf("the demo's property = %+v", properties[1])
 	}
 	if booking, _ := fake.Booking(owner, theirs); booking.RoomID != 501 || booking.LastName != "Else" || booking.Arrival != "2027-01-20" {
@@ -305,8 +305,8 @@ func TestAnAccountInUseIsLeftAlone(t *testing.T) {
 	t.Run("several properties", func(t *testing.T) {
 		fake := newAccount(t)
 		fake.AddNewAccount(owner,
-			beds24test.Property{ID: 500, Name: "Hotel Sava", Rooms: []beds24test.Room{{ID: 501, Name: "Double"}}},
-			beds24test.Property{ID: 600, Name: "Hotel Drava", Rooms: []beds24test.Room{{ID: 601, Name: "Double"}}})
+			beds24test.Property{ID: 500, Name: "Hotel Hudson", Rooms: []beds24test.Room{{ID: 501, Name: "Double"}}},
+			beds24test.Property{ID: 600, Name: "Hotel Lincoln", Rooms: []beds24test.Room{{ID: 601, Name: "Double"}}})
 		o := options(fake, nil)
 		o.InviteCode = fake.InviteCode(owner, everything...)
 		refused(t, fake, o, "has 2 properties")
@@ -372,7 +372,7 @@ func TestADryRunContactsNobody(t *testing.T) {
 	if calls := fake.Calls(); len(calls) != 0 {
 		t.Errorf("a dry run made requests: %v", calls)
 	}
-	for _, want := range []string{"Villa Jadran", "2027-01-10 to 2027-01-14  Sea view apartment   Ana Horvat", "nothing was sent to Beds24"} {
+	for _, want := range []string{"Harbor House", "2027-01-10 to 2027-01-14  Sea view apartment   Emma Smith", "nothing was sent to Beds24"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the plan does not show %q:\n%s", want, out.String())
 		}
@@ -430,16 +430,16 @@ func TestThePlanTellsItsStory(t *testing.T) {
 			slices.Sort(names)
 			return strings.Join(names, ", ")
 		}
-		if got := who(0, true); got != "Ivan Marić, Petra Kralj" {
+		if got := who(0, true); got != "Chloe Young, Ethan Walker" {
 			t.Errorf("arriving today: %s", got)
 		}
-		if got := who(0, false); got != "Davor Jurić" {
+		if got := who(0, false); got != "Daniel Brooks" {
 			t.Errorf("leaving today: %s", got)
 		}
-		if got := who(1, true); got != "Ana Horvat, Tea Kovač" {
+		if got := who(1, true); got != "Emma Smith, Hannah Reed" {
 			t.Errorf("arriving tomorrow: %s", got)
 		}
-		if got := who(1, false); got != "Lena Novak, Mia Vuković" {
+		if got := who(1, false); got != "Grace Miller, Olivia Brown" {
 			t.Errorf("leaving tomorrow: %s", got)
 		}
 
@@ -467,23 +467,23 @@ func TestThePlanTellsItsStory(t *testing.T) {
 		}
 
 		// Dates follow the calendar across the end of a month and a year.
-		ana := plan.Stays[1]
-		if ana.LastName != "Horvat" {
-			t.Fatalf("the second stay is %s, not Ana Horvat", ana.Guest())
+		emma := plan.Stays[1]
+		if emma.LastName != "Smith" {
+			t.Fatalf("the second stay is %s, not Emma Smith", emma.Guest())
 		}
-		arrival, _ := time.Parse("2006-01-02", ana.Arrival(plan.Day))
-		departure, _ := time.Parse("2006-01-02", ana.Departure(plan.Day))
+		arrival, _ := time.Parse("2006-01-02", emma.Arrival(plan.Day))
+		departure, _ := time.Parse("2006-01-02", emma.Departure(plan.Day))
 		if got := departure.Sub(arrival); got != 4*24*time.Hour {
-			t.Errorf("Ana's stay from %s is %v long, want four nights", start.Format("2006-01-02"), got)
+			t.Errorf("Emma's stay from %s is %v long, want four nights", start.Format("2006-01-02"), got)
 		}
 	}
 
 	var story bytes.Buffer
 	demodata.Story(&story, demodata.NewPlan(day))
 	for _, want := range []string{
-		"Today, Sat 9 Jan: arriving Ivan Marić, Petra Kralj; leaving Davor Jurić.",
-		"Tomorrow, Sun 10 Jan: arriving Ana Horvat, Tea Kovač; leaving Mia Vuković, Lena Novak.",
-		"Ana Horvat has the Sea view apartment from Sun 10 Jan and leaves on Thu 14 Jan. The night of Thu 14 Jan is free; the one after it is booked.",
+		"Today, Sat 9 Jan: arriving Ethan Walker, Chloe Young; leaving Daniel Brooks.",
+		"Tomorrow, Sun 10 Jan: arriving Emma Smith, Hannah Reed; leaving Grace Miller, Olivia Brown.",
+		"Emma Smith has the Sea view apartment from Sun 10 Jan and leaves on Thu 14 Jan. The night of Thu 14 Jan is free; the one after it is booked.",
 	} {
 		if !strings.Contains(story.String(), want) {
 			t.Errorf("the story does not say %q:\n%s", want, story.String())

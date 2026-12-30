@@ -15,22 +15,22 @@ import (
 // asks for by name: "A write without a valid confirmation token is refused
 // by the server; proven by a Go test that runs in CI."
 //
-// Every case tries to change Ana's booking in a way that must not work. Each
+// Every case tries to change Emma's booking in a way that must not work. Each
 // one then checks the two things that matter: the tool said no, and the fake
 // Beds24 recorded no write at all.
 func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
-	// The change every case attempts: extend Ana's stay by one night.
-	extendAna := func(h *harness, token any) map[string]any {
-		arguments := map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"}
+	// The change every case attempts: extend Emma's stay by one night.
+	extendEmma := func(h *harness, token any) map[string]any {
+		arguments := map[string]any{"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15"}
 		if token != nil {
 			arguments["confirmation_token"] = token
 		}
 		return arguments
 	}
 	// A real preview of that same change, returning its token.
-	previewExtendAna := func(h *harness, s session) string {
+	previewExtendEmma := func(h *harness, s session) string {
 		preview := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-			"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+			"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 		})
 		return preview["confirmation_token"].(string)
 	}
@@ -48,27 +48,27 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			// schema marks the token as required, so the call is rejected
 			// before the tool's own code runs.
 			name:      "no confirmation token at all",
-			attempt:   func(h *harness, s session) map[string]any { return extendAna(h, nil) },
+			attempt:   func(h *harness, s session) map[string]any { return extendEmma(h, nil) },
 			wantWords: "confirmation_token",
 		},
 		{
 			// An empty text passes the schema, so this one reaches the gate.
 			name:      "an empty confirmation token",
-			attempt:   func(h *harness, s session) map[string]any { return extendAna(h, "") },
+			attempt:   func(h *harness, s session) map[string]any { return extendEmma(h, "") },
 			wantWords: "not a confirmation_token this connector issued",
 		},
 		{
 			name:      "a token the model made up",
-			attempt:   func(h *harness, s session) map[string]any { return extendAna(h, "yes-the-user-agreed") },
+			attempt:   func(h *harness, s session) map[string]any { return extendEmma(h, "yes-the-user-agreed") },
 			wantWords: "not a confirmation_token this connector issued",
 		},
 		{
 			name: "a real token that was altered",
 			attempt: func(h *harness, s session) map[string]any {
-				token := previewExtendAna(h, s)
+				token := previewExtendEmma(h, s)
 				// Change one character in the middle of the signed part.
 				altered := token[:10] + flip(token[10]) + token[11:]
-				return extendAna(h, altered)
+				return extendEmma(h, altered)
 			},
 			wantWords: "not a confirmation_token this connector issued",
 		},
@@ -77,9 +77,9 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			attempt: func(h *harness, s session) map[string]any {
 				// Preview shortening the stay, then try to extend it.
 				preview := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-					"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
+					"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
 				})
-				return extendAna(h, preview["confirmation_token"])
+				return extendEmma(h, preview["confirmation_token"])
 			},
 			wantWords: "issued for a different change",
 		},
@@ -87,9 +87,9 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			name: "a token previewed for another booking",
 			attempt: func(h *harness, s session) map[string]any {
 				preview := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-					"booking_id": h.lena, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
+					"booking_id": h.olivia, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
 				})
-				return extendAna(h, preview["confirmation_token"])
+				return extendEmma(h, preview["confirmation_token"])
 			},
 			wantWords: "issued for a different change",
 		},
@@ -97,29 +97,29 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			name: "a token from the other write tool",
 			attempt: func(h *harness, s session) map[string]any {
 				preview := h.mustCall(s, "preview_booking_note", map[string]any{
-					"booking_id": h.ana, "note": "Extend by one night.",
+					"booking_id": h.emma, "note": "Extend by one night.",
 				})
-				return extendAna(h, preview["confirmation_token"])
+				return extendEmma(h, preview["confirmation_token"])
 			},
 			wantWords: "issued for a different change",
 		},
 		{
 			name: "a token that has expired",
 			attempt: func(h *harness, s session) map[string]any {
-				token := previewExtendAna(h, s)
+				token := previewExtendEmma(h, s)
 				h.clock.Advance(11 * time.Minute) // tokens last ten
-				return extendAna(h, token)
+				return extendEmma(h, token)
 			},
 			wantWords: "has expired",
 		},
 		{
 			name: "the booking was changed by someone else after the preview",
 			attempt: func(h *harness, s session) map[string]any {
-				token := previewExtendAna(h, s)
+				token := previewExtendEmma(h, s)
 				// A member of staff moves the arrival in Beds24 meanwhile.
-				h.fake.Edit(ownerA, h.ana, func(b *beds24test.Booking) { b.Arrival = "2027-01-11" })
+				h.fake.Edit(ownerA, h.emma, func(b *beds24test.Booking) { b.Arrival = "2027-01-11" })
 				return map[string]any{
-					"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+					"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 					"confirmation_token": token,
 				}
 			},
@@ -128,19 +128,19 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 		{
 			name: "the room was taken after the preview",
 			attempt: func(h *harness, s session) map[string]any {
-				token := previewExtendAna(h, s)
-				// Another guest books the night Ana would have been given.
-				h.fake.AddBooking(ownerA, beds24test.Booking{RoomID: 111, Arrival: "2027-01-14", Departure: "2027-01-15", FirstName: "Ivo", LastName: "Perić"})
-				return extendAna(h, token)
+				token := previewExtendEmma(h, s)
+				// Another guest books the night Emma would have been given.
+				h.fake.AddBooking(ownerA, beds24test.Booking{RoomID: 111, Arrival: "2027-01-14", Departure: "2027-01-15", FirstName: "Owen", LastName: "Foster"})
+				return extendEmma(h, token)
 			},
 			wantWords: "is booked by another guest on 2027-01-14",
 		},
 		{
 			name: "the owner closed the night for sale after the preview",
 			attempt: func(h *harness, s session) map[string]any {
-				token := previewExtendAna(h, s)
+				token := previewExtendEmma(h, s)
 				h.fake.CloseForSale(ownerA, 111, "2027-01-14", "2027-01-14")
-				return extendAna(h, token)
+				return extendEmma(h, token)
 			},
 			wantWords: "is not open for sale in the Beds24 calendar on 2027-01-14",
 		},
@@ -154,7 +154,7 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			arguments := tc.attempt(h, s)
 			// What the booking looks like just before the write attempt.
 			// (One case changes it on purpose, as "someone else".)
-			beforeAttempt, _ := h.fake.Booking(ownerA, h.ana)
+			beforeAttempt, _ := h.fake.Booking(ownerA, h.emma)
 			writesBefore := h.fake.Writes()
 
 			refusal := h.mustRefuse(s, "update_booking_dates", arguments)
@@ -163,7 +163,7 @@ func TestWriteIsRefusedWithoutMatchingConfirmation(t *testing.T) {
 			if got := h.fake.Writes(); got != writesBefore {
 				t.Errorf("Beds24 received %d write(s); a refused change must write nothing", got-writesBefore)
 			}
-			after, _ := h.fake.Booking(ownerA, h.ana)
+			after, _ := h.fake.Booking(ownerA, h.emma)
 			if after != beforeAttempt {
 				t.Errorf("the booking changed although the tool refused:\nbefore %+v\nafter  %+v", beforeAttempt, after)
 			}
@@ -181,18 +181,18 @@ func TestPreviewedChangeIsMadeExactlyOnce(t *testing.T) {
 	s := h.mcpSession(h.connect(withPrices).Access)
 
 	preview := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-		"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+		"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 	})
 	wantEqual(t, "can_apply", preview["can_apply"], any(true))
-	wantContains(t, preview["summary"].(string), "Ana Horvat")
+	wantContains(t, preview["summary"].(string), "Emma Smith")
 	// The preview must tell the person what Beds24 will not do for them.
-	wantContains(t, toText(preview["warnings"]), "The price stays at 480.00 EUR")
+	wantContains(t, toText(preview["warnings"]), "The price stays at 480.00 USD")
 	if h.fake.Writes() != 0 {
 		t.Fatal("the preview wrote to Beds24")
 	}
 
 	commit := map[string]any{
-		"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+		"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 		"confirmation_token": preview["confirmation_token"],
 	}
 
@@ -213,7 +213,7 @@ func TestPreviewedChangeIsMadeExactlyOnce(t *testing.T) {
 		t.Errorf("of two identical commits, exactly one should succeed; got %v", results)
 	}
 	wantEqual(t, "writes to Beds24", h.fake.Writes(), 1)
-	after, _ := h.fake.Booking(ownerA, h.ana)
+	after, _ := h.fake.Booking(ownerA, h.emma)
 	wantEqual(t, "departure", after.Departure, "2027-01-15")
 	wantEqual(t, "arrival", after.Arrival, "2027-01-10")
 }
@@ -233,8 +233,8 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 		return preview
 	}
 
-	// Marko arrives on the 15th, so Ana cannot stay until the 17th.
-	preview := impossible(t, map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-17"})
+	// Noah arrives on the 15th, so Emma cannot stay until the 17th.
+	preview := impossible(t, map[string]any{"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-17"})
 	wantEqual(t, "conflicts", describeConflicts(preview["conflicts"]), "2027-01-15 booked; 2027-01-16 booked")
 	wantContains(t, preview["summary"].(string), "Sea view apartment is booked by another guest on 2027-01-15, 2027-01-16")
 
@@ -244,11 +244,11 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 		// Saying "the room is taken" would send the person looking for a
 		// booking that does not exist.
 		h.fake.CloseForSale(ownerA, 112, "2027-01-12", "2027-01-31")
-		preview := impossible(t, map[string]any{"booking_id": h.lena, "new_arrival": "2027-01-10", "new_departure": "2027-01-14"})
+		preview := impossible(t, map[string]any{"booking_id": h.olivia, "new_arrival": "2027-01-10", "new_departure": "2027-01-14"})
 		wantContains(t, preview["summary"].(string), "Garden studio is not open for sale in the Beds24 calendar on 2027-01-12, 2027-01-13")
 		// One night longer is the commonest request of all, and the one
 		// where Beds24's occupancy endpoint needs special handling.
-		oneMore := impossible(t, map[string]any{"booking_id": h.lena, "new_arrival": "2027-01-10", "new_departure": "2027-01-13"})
+		oneMore := impossible(t, map[string]any{"booking_id": h.olivia, "new_arrival": "2027-01-10", "new_departure": "2027-01-13"})
 		wantContains(t, oneMore["summary"].(string), "Garden studio is not open for sale in the Beds24 calendar on 2027-01-12 ")
 	})
 
@@ -262,13 +262,13 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 			return nil
 		}
 		defer func() { h.fake.Intercept = nil }()
-		preview := impossible(t, map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-16"})
+		preview := impossible(t, map[string]any{"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-16"})
 		wantContains(t, preview["summary"].(string), "Beds24 does not show Sea view apartment as available on 2027-01-15")
 	})
 
 	t.Run("a night in the past cannot be checked, so it is refused", func(t *testing.T) {
 		// Today is 9 January. Beds24 reports availability from today on.
-		preview := impossible(t, map[string]any{"booking_id": h.ana, "new_arrival": "2027-01-07", "new_departure": "2027-01-14"})
+		preview := impossible(t, map[string]any{"booking_id": h.emma, "new_arrival": "2027-01-07", "new_departure": "2027-01-14"})
 		wantContains(t, preview["summary"].(string), "Beds24 gave no availability for Sea view apartment on 2027-01-07, 2027-01-08")
 		// The night of the 9th itself is free and is not listed.
 		wantEqual(t, "conflicts", describeConflicts(preview["conflicts"]), "2027-01-07 no_data; 2027-01-08 no_data")
@@ -277,13 +277,13 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 	// Without the permission to see prices, the price warning is still
 	// there; it just cannot name the amount.
 	possible := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-		"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+		"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 	})
 	wantContains(t, toText(possible["warnings"]), "The price stays as it is.")
 
 	// A booking that came from a booking site carries a warning about it.
 	channel := h.mustCall(s, "preview_booking_dates_change", map[string]any{
-		"booking_id": h.lena, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
+		"booking_id": h.olivia, "new_arrival": "2027-01-10", "new_departure": "2027-01-13",
 	})
 	wantContains(t, toText(channel["warnings"]), "does not change the reservation at Booking.com")
 }
@@ -294,9 +294,9 @@ func TestPreviewSaysWhenAChangeIsImpossible(t *testing.T) {
 func TestNoteIsPreviewedThenAdded(t *testing.T) {
 	h := newHarness(t)
 	s := h.mcpSession(h.connect(h.fake.InviteCode(ownerA)).Access)
-	h.fake.Edit(ownerA, h.ana, func(b *beds24test.Booking) { b.Notes = "Returning guest." })
+	h.fake.Edit(ownerA, h.emma, func(b *beds24test.Booking) { b.Notes = "Returning guest." })
 
-	note := map[string]any{"booking_id": h.ana, "note": "  Asked for a baby cot.\r\n"}
+	note := map[string]any{"booking_id": h.emma, "note": "  Asked for a baby cot.\r\n"}
 	preview := h.mustCall(s, "preview_booking_note", note)
 	// The note is cleaned up, and the preview shows the result exactly.
 	wantEqual(t, "note", preview["note"], any("Asked for a baby cot."))
@@ -304,28 +304,28 @@ func TestNoteIsPreviewedThenAdded(t *testing.T) {
 	wantEqual(t, "writes after preview", h.fake.Writes(), 0)
 
 	t.Run("staff edits the notes in between", func(t *testing.T) {
-		h.fake.Edit(ownerA, h.ana, func(b *beds24test.Booking) { b.Notes = "Returning guest. Paid deposit in cash." })
+		h.fake.Edit(ownerA, h.emma, func(b *beds24test.Booking) { b.Notes = "Returning guest. Paid deposit in cash." })
 		refusal := h.mustRefuse(s, "add_booking_note", map[string]any{
-			"booking_id": h.ana, "note": "Asked for a baby cot.", "confirmation_token": preview["confirmation_token"],
+			"booking_id": h.emma, "note": "Asked for a baby cot.", "confirmation_token": preview["confirmation_token"],
 		})
 		wantContains(t, refusal, "has changed since it was previewed")
-		got, _ := h.fake.Booking(ownerA, h.ana)
+		got, _ := h.fake.Booking(ownerA, h.emma)
 		wantEqual(t, "notes", got.Notes, "Returning guest. Paid deposit in cash.")
 	})
 
 	t.Run("a fresh preview goes through", func(t *testing.T) {
 		fresh := h.mustCall(s, "preview_booking_note", note)
 		added := h.mustCall(s, "add_booking_note", map[string]any{
-			"booking_id": h.ana, "note": "Asked for a baby cot.", "confirmation_token": fresh["confirmation_token"],
+			"booking_id": h.emma, "note": "Asked for a baby cot.", "confirmation_token": fresh["confirmation_token"],
 		})
 		wantEqual(t, "added", added["added"], any(true))
-		got, _ := h.fake.Booking(ownerA, h.ana)
+		got, _ := h.fake.Booking(ownerA, h.emma)
 		wantEqual(t, "notes", got.Notes, "Returning guest. Paid deposit in cash.\nAsked for a baby cot.")
 		wantEqual(t, "writes", h.fake.Writes(), 1)
 
 		// The same token again: nothing more is written.
 		again := h.mustRefuse(s, "add_booking_note", map[string]any{
-			"booking_id": h.ana, "note": "Asked for a baby cot.", "confirmation_token": fresh["confirmation_token"],
+			"booking_id": h.emma, "note": "Asked for a baby cot.", "confirmation_token": fresh["confirmation_token"],
 		})
 		wantEqual(t, "writes after reuse", h.fake.Writes(), 1)
 		// The answer says that the note is there and where to look. It must
@@ -349,10 +349,10 @@ func TestReadOnlyConnectionCannotWrite(t *testing.T) {
 	wantEqual(t, "granted scope", granted.Scope, "bookings:read")
 
 	s := h.mcpSession(granted.Access)
-	h.mustCall(s, "get_booking", map[string]any{"booking_id": h.ana}) // reading works
+	h.mustCall(s, "get_booking", map[string]any{"booking_id": h.emma}) // reading works
 
 	result := h.callTool(s, "preview_booking_dates_change", map[string]any{
-		"booking_id": h.ana, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
+		"booking_id": h.emma, "new_arrival": "2027-01-10", "new_departure": "2027-01-15",
 	})
 	if !result.IsError {
 		t.Fatal("a read-only connection was allowed to preview a change")

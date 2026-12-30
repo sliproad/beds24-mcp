@@ -369,7 +369,7 @@ func TestOneAccountConnectedFromTwoApps(t *testing.T) {
 
 	// Both see the same property.
 	for _, granted := range []tokens{first, second} {
-		wantContains(t, toText(h.mustCall(h.mcpSession(granted.Access), "list_properties", nil)), "Villa Jadran")
+		wantContains(t, toText(h.mustCall(h.mcpSession(granted.Access), "list_properties", nil)), "Harbor House")
 	}
 
 	// The first app disconnects.
@@ -380,7 +380,7 @@ func TestOneAccountConnectedFromTwoApps(t *testing.T) {
 	// The second app carries on, including after its Beds24 token has to be
 	// renewed, which only works if its own Beds24 credentials are intact.
 	h.fake.ExpireAccessTokens()
-	found := h.mustCall(h.mcpSession(second.Access), "search_bookings", map[string]any{"guest_name": "Horvat"})
+	found := h.mustCall(h.mcpSession(second.Access), "search_bookings", map[string]any{"guest_name": "Smith"})
 	wantEqual(t, "bookings found by the second app", found["returned"], any(float64(1)))
 }
 
@@ -462,7 +462,7 @@ func TestAppsCanIdentifyWithAMetadataDocument(t *testing.T) {
 
 		granted := h.connectAs(hosted, "https://assistant.example/callback", h.fake.InviteCode(ownerA))
 		s := h.mcpSession(granted.Access)
-		wantContains(t, toText(h.mustCall(s, "list_properties", nil)), "Villa Jadran")
+		wantContains(t, toText(h.mustCall(s, "list_properties", nil)), "Harbor House")
 	})
 
 	t.Run("a desktop app may use any port on this computer", func(t *testing.T) {
