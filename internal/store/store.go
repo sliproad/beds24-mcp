@@ -536,6 +536,18 @@ func (s *Store) UseConfirmation(ctx context.Context, confirmationID string, expi
 	return nil
 }
 
+// ConfirmationWasUsed reports whether a confirmation token has been spent.
+// It only looks; UseConfirmation is the call that decides who may write.
+func (s *Store) ConfirmationWasUsed(ctx context.Context, confirmationID string) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM used_confirmations WHERE confirmation_id = ?`, confirmationID).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("store: looking up confirmation: %w", err)
+	}
+	return found > 0, nil
+}
+
 // ---------------------------------------------------------------------------
 // Housekeeping
 // ---------------------------------------------------------------------------

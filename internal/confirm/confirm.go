@@ -120,6 +120,11 @@ func (s *Signer) Issue(c Change) (token string, expiresAt time.Time, err error) 
 // On success it returns the token's id and expiry. The caller must then
 // record the id as spent (store.UseConfirmation) before making the change;
 // that step is what limits a token to one use.
+//
+// The id and expiry are also returned with ErrStateChanged: the token is
+// genuine, in date and for this very change, and only the target looks
+// different. The caller can then find out whether the difference is the
+// token's own doing, a change it has already made.
 func (s *Signer) Check(token string, c Change) (id string, expiresAt time.Time, err error) {
 	body, err := s.keys.OpenTicket(ticketPurpose, strings.TrimSpace(token))
 	if err != nil {
@@ -139,7 +144,7 @@ func (s *Signer) Check(token string, c Change) (id string, expiresAt time.Time, 
 		return "", time.Time{}, ErrDifferentChange
 	}
 	if !secret.Equal(p.State, stateHash(c)) {
-		return "", time.Time{}, ErrStateChanged
+		return p.ID, expiresAt, ErrStateChanged
 	}
 	return p.ID, expiresAt, nil
 }

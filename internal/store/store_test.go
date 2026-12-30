@@ -339,6 +339,17 @@ func TestConfirmationIsUsedOnce(t *testing.T) {
 	if err := s.UseConfirmation(ctx, "cnf_2", expires); err != nil {
 		t.Errorf("another confirmation: %v", err)
 	}
+
+	// Looking does not spend.
+	for id, want := range map[string]bool{"cnf_1": true, "cnf_2": true, "cnf_3": false} {
+		used, err := s.ConfirmationWasUsed(ctx, id)
+		if err != nil || used != want {
+			t.Errorf("ConfirmationWasUsed(%s) = %v, %v; want %v", id, used, err, want)
+		}
+	}
+	if err := s.UseConfirmation(ctx, "cnf_3", expires); err != nil {
+		t.Errorf("a confirmation that was only looked up could not be used: %v", err)
+	}
 }
 
 func TestConfirmationRaceHasOneWinner(t *testing.T) {

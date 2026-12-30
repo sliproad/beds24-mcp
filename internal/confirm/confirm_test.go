@@ -85,8 +85,24 @@ func TestTokenApprovesExactlyTheChangeThatWasPreviewed(t *testing.T) {
 	// The booking is no longer what the person saw in the preview.
 	moved := previewed()
 	moved.Before = "arrival=2027-01-11 departure=2027-01-14"
-	if _, _, err := signer.Check(token, moved); !errors.Is(err, ErrStateChanged) {
+	gotID, _, err := signer.Check(token, moved)
+	if !errors.Is(err, ErrStateChanged) {
 		t.Errorf("booking changed after the preview: Check = %v, want ErrStateChanged", err)
+	}
+	// This refusal alone still names the token, so that the caller can find
+	// out whether the token itself made the change that is in the way.
+	wantID, _, err := signer.Check(token, previewed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotID == "" || gotID != wantID {
+		t.Errorf("id returned with ErrStateChanged = %q, want the token's id %q", gotID, wantID)
+	}
+	// Every other refusal names nothing.
+	other := previewed()
+	other.Target = "booking:99999"
+	if id, _, _ := signer.Check(token, other); id != "" {
+		t.Errorf("a token for a different change gave away its id: %q", id)
 	}
 }
 

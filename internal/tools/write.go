@@ -577,6 +577,14 @@ func (t *toolset) spendConfirmation(ctx context.Context, token string, change co
 	case errors.Is(err, confirm.ErrDifferentChange):
 		return refuse("The confirmation_token was issued for a different change. Nothing was changed. A token only works with exactly the values that were previewed: call %s with the values to apply, then use the token it returns.", previewTool)
 	case errors.Is(err, confirm.ErrStateChanged):
+		// The booking is not as the preview saw it. Often that is this
+		// token's own doing: it has already made its change, and the same
+		// call arrives a second time. Saying "the booking changed, preview
+		// again" would then invite the same change once more, a note added
+		// twice. So look, and say what happened.
+		if used, lookupErr := t.Store.ConfirmationWasUsed(ctx, id); lookupErr == nil && used {
+			return refuse(alreadyUsed, bookingID, previewTool)
+		}
 		return refuse("Booking %d has changed since it was previewed, so the earlier confirmation no longer applies. Nothing was changed. Call %s again.", bookingID, previewTool)
 	case err != nil:
 		return refuse("That is not a confirmation_token this connector issued. Nothing was changed. Call %s first and pass on the confirmation_token it returns, unchanged.", previewTool)
@@ -588,10 +596,15 @@ func (t *toolset) spendConfirmation(ctx context.Context, token string, change co
 	// arriving together to both pass the check and both write.
 	err = t.Store.UseConfirmation(ctx, id, expires)
 	if errors.Is(err, store.ErrAlreadyUsed) {
-		return refuse("This confirmation_token was already used; a token makes one change. Nothing was changed. To change booking %d again, call %s again.", bookingID, previewTool)
+		return refuse(alreadyUsed, bookingID, previewTool)
 	}
 	return err
 }
+
+// alreadyUsed is the answer to a token that has made its one change. It
+// says that the change exists and where to look, and does not send the
+// assistant back to the preview: that is how a change gets made twice.
+const alreadyUsed = "This confirmation_token was already used, and the change it confirms has been made by an earlier call. This call changed nothing. Use get_booking to see booking %d as it is now. To make another change, call %s again."
 
 // upperFirst returns text with its first letter as a capital, for starting
 // a sentence with it.

@@ -324,10 +324,18 @@ func TestNoteIsPreviewedThenAdded(t *testing.T) {
 		wantEqual(t, "writes", h.fake.Writes(), 1)
 
 		// The same token again: nothing more is written.
-		h.mustRefuse(s, "add_booking_note", map[string]any{
+		again := h.mustRefuse(s, "add_booking_note", map[string]any{
 			"booking_id": h.ana, "note": "Asked for a baby cot.", "confirmation_token": fresh["confirmation_token"],
 		})
 		wantEqual(t, "writes after reuse", h.fake.Writes(), 1)
+		// The answer says that the note is there and where to look. It must
+		// not say "the booking changed, preview again": followed to the
+		// letter, that advice adds the note a second time.
+		wantContains(t, again, "the change it confirms has been made")
+		wantContains(t, again, "Use get_booking")
+		if strings.Contains(again, "has changed since it was previewed") {
+			t.Errorf("a repeated call was answered as if someone else had changed the booking: %s", again)
+		}
 	})
 }
 
